@@ -10,7 +10,7 @@ export function receiptHtml(r: Receipt, b: Business): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${esc(r.number)}</title><style>
   body{font:12px/1.4 Arial,sans-serif;color:#000;width:300px;margin:0 auto;padding:12px}h1{font-size:16px;text-align:center;margin:0}.c{text-align:center}.s{font-size:11px;color:#444}
   table{width:100%;border-collapse:collapse;margin:8px 0}td{padding:4px 0;border-bottom:1px dashed #999;vertical-align:top}.n{text-align:right;white-space:nowrap}.t td{border:0;padding:2px 0}.g td{font-weight:700;font-size:14px}@media print{body{padding:0}}</style></head><body>
-  <h1>${esc(b.name)}</h1><div class="c s">${[b.address, b.phone, b.tin ? 'TIN ' + b.tin : ''].filter(Boolean).map(esc).join('<br>')}</div>
+  ${b.logo ? `<div class="c"><img src="${b.logo}" alt="" style="max-height:64px;max-width:200px"></div>` : ''}<h1>${esc(b.name)}</h1><div class="c s">${[b.address, b.phone, b.tin ? 'TIN ' + b.tin : ''].filter(Boolean).map(esc).join('<br>')}</div>
   <p class="c"><b>RECEIPT ${esc(r.number)}</b><br><span class="s">${when(r.at)}${r.table ? ' · ' + esc(r.table) : ''}<br>Served by ${esc(r.attendant)}${r.customerName ? `<br>Customer: ${esc(r.customerName)}` : ''}</span></p>
   <table>${rows}</table>
   <table class="t"><tr class="g"><td>Total</td><td class="n">${fmtGHS(r.total)}</td></tr><tr><td>Paid by ${esc(METHOD[r.method] ?? r.method)}${r.reference ? ' · ' + esc(r.reference) : ''}</td><td class="n">${fmtGHS(r.received ?? r.total)}</td></tr>${r.change ? `<tr><td>Change</td><td class="n">${fmtGHS(r.change)}</td></tr>` : ''}</table>

@@ -16,3 +16,9 @@ export function Logo({ size = 40, onDark = false }: { size?: number; onDark?: bo
     </span>
   );
 }
+
+/** What the sidebar shows: the business's own logo and name when set, otherwise the Lime POS mark. */
+export function SideBrand({ name, logo }: { name: string; logo?: string }) {
+  if (!logo) return <Logo size={38} onDark />;
+  return <span className="side-biz"><img src={logo} alt={`${name} logo`} /><span style={{ minWidth: 0 }}><b>{name}</b><small>Powered by LimePOS</small></span></span>;
+}

@@ -23,7 +23,8 @@ import { Profile } from './screens/Profile';
 import { UserMenu } from './screens/UserMenu';
 import { Facilities, Help } from './screens/Info';
 import { Reports } from './screens/Reports';
-import { Logo } from './components/Brand';
+import { SideBrand } from './components/Brand';
+import { injectBrand } from './lib/brand';
 import { Icon } from './components/Icon';
 import { GlobalSearch, Bell } from './components/TopBar';
 import { groupOf, navFor } from './lib/nav';
@@ -60,6 +61,8 @@ export function App() {
   const [rejected, setRejected] = useState<Rejected[]>(rejectedList());
   const refresh = () => { setQueued(pending()); setRejected(rejectedList()); };
   const online = useOnline();
+  const brandColor = biz && biz !== 'missing' ? biz.business.brandColor : undefined;
+  useEffect(() => { injectBrand(brandColor); }, [brandColor, tab]);   // re-applied on every screen change so an unsaved preview in Settings never sticks
 
   const [authReady, setAuthReady] = useState(!firebaseEnabled);
   const [noAccess, setNoAccess] = useState<string | null>(null);
@@ -128,7 +131,7 @@ export function App() {
     <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
       <div className="body">
       <aside id="sidenav" className="sidenav" hidden={!menuOpen}>
-        <div className="side-logo"><Logo size={38} onDark /></div>
+        <div className="side-logo"><SideBrand name={biz.business.name} logo={biz.business.logo} /></div>
         <nav aria-label="Main" className="sidelist">
           {groups.map(g => { const on = activeGroup?.id === g.id; return <button key={g.id} className="navitem" aria-current={on ? 'page' : undefined} onClick={() => { setTab(g.tabs[0].id); if (matchMedia('(max-width:720px)').matches && g.tabs.length === 1) setMenuOpen(false); }}><Icon name={g.icon} size={22} /><span>{g.label}</span>{g.soon && <small className="soon-tag">soon</small>}</button>; })}
         </nav>

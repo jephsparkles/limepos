@@ -7,7 +7,7 @@ const short = (n: number) => n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` 
 
 /** One series of daily totals. Bars sit on the baseline, today is full strength, hover or focus shows the exact figure. */
 export function SalesChart({ series }: { series: Overview['series'] }) {
-  const W = 560, H = 220, L = 44, R = 8, T = 16, B = 28; const max = Math.max(...series.map(s => s.sales), 1);
+  const W = 560, H = 220, L = 44, R = 8, T = 16, B = 28; const max = Math.max(...series.map(s => s.sales), 0) || 100;
   const step = niceStep(max); const top = Math.ceil(max / step) * step; const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
   const bw = (W - L - R) / series.length; const y = (v: number) => T + (H - T - B) * (1 - v / top); const [hover, setHover] = useState<number | null>(null); const box = useRef<HTMLDivElement>(null);
   const empty = series.every(s => s.sales === 0);
