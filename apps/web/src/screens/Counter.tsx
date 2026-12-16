@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { orderTotal, changeDue, fmtGHS, type PaymentMethod, type Product, type Session } from '@limepos/shared';
+import { orderTotal, changeDue, fmtGHS, type Customer, type Module, type PaymentMethod, type Product, type Session } from '@limepos/shared';
 import { api, sendSale } from '../lib/api';
 import { newRef } from '../lib/outbox';
-import { readCatalogue, writeCatalogue } from '../lib/catalogue';
+import { readCatalogue, writeCatalogue, variantOf } from '../lib/catalogue';
 import { blockReason, normalizePhone, parseAmount, quickCash } from '../lib/checkout';
 
 interface Line { productId: string; qty: number }
@@ -10,13 +10,15 @@ type Mode = 'counter' | 'table';
 const TABLES = Array.from({ length: 12 }, (_, i) => `T${i + 1}`);   // TODO: load from business settings when the tables API exists
 const METHODS: { id: PaymentMethod; label: string }[] = [{ id: 'cash', label: 'Cash' }, { id: 'momo', label: 'MoMo' }, { id: 'card', label: 'Card' }];
 
-export function Counter({ me, onChange }: { me: Session; onChange: () => void }) {
+export function Counter({ me, modules, onChange }: { me: Session; modules: Module[]; onChange: () => void }) {
+  const tablesOn = modules.includes('tables');   // restaurants only
   const [products, setProducts] = useState<Product[]>(readCatalogue);
   const [load, setLoad] = useState<'loading' | 'ok' | 'failed'>('loading');
   const [cat, setCat] = useState('All'); const [q, setQ] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const [mode, setMode] = useState<Mode>('counter'); const [table, setTable] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash'); const [receivedText, setReceivedText] = useState(''); const [reference, setReference] = useState('');
+  const [customer, setCustomer] = useState<Customer | null>(null);
   const [phone, setPhone] = useState(''); const [phoneTouched, setPhoneTouched] = useState(false);
   const [notice, setNotice] = useState(''); const [undo, setUndo] = useState<Line[] | null>(null);
   const [error, setError] = useState(''); const [done, setDone] = useState<{ text: string; change?: number; queued: boolean } | null>(null);
@@ -33,11 +35,11 @@ export function Counter({ me, onChange }: { me: Session; onChange: () => void })
   useEffect(() => { if (live.length !== lines.length) { setLines(live); setNotice('An item was taken off the menu, so it was removed from your order.'); } }, [live, lines.length]);
 
   const cats = ['All', ...new Set(products.map(p => p.category))];
-  const shown = products.filter(p => (cat === 'All' || p.category === cat) && p.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = products.filter(p => (cat === 'All' || p.category === cat) && [p.name, p.sku, p.group, p.size, p.finish].some(v => v?.toLowerCase().includes(q.trim().toLowerCase())));
   const total = orderTotal(live.map(l => ({ qty: l.qty, unitPrice: byId.get(l.productId)!.price })));
   const count = live.reduce((s, l) => s + l.qty, 0);
   const qtyOf = (id: string) => live.find(l => l.productId === id)?.qty ?? 0;
-  const phoneRes = normalizePhone(phone); const phoneOk = phoneRes.ok;
+  const phoneRes = normalizePhone(customer ? '' : phone); const phoneOk = phoneRes.ok;
   const rec = parseAmount(receivedText);
   const block = blockReason({ hasItems: live.length > 0, mode, table, method, total, received: rec, receivedText, reference, phoneOk });
 
@@ -61,13 +63,13 @@ export function Counter({ me, onChange }: { me: Session; onChange: () => void })
     try {
       attempt.current ??= { id: crypto.randomUUID(), orderRef: newRef(), payRef: newRef() };
       const a = attempt.current;
-      const order = { id: a.id, clientRef: a.orderRef, kind: mode, table: mode === 'table' ? table : undefined, customerPhone: phoneRes.ok ? phoneRes.value : undefined, items: live.map(l => ({ productId: l.productId, qty: l.qty })) };
+      const order = { id: a.id, clientRef: a.orderRef, kind: mode, table: mode === 'table' ? table : undefined, customerId: customer?.id, customerPhone: !customer && phoneRes.ok ? phoneRes.value : undefined, items: live.map(l => ({ productId: l.productId, qty: l.qty })) };
       const payment = mode === 'table' ? null : { clientRef: a.payRef, method, amount: method === 'cash' ? rec! : total, reference: method === 'cash' ? undefined : reference.trim() };
       const r = await sendSale(order, payment, id => byId.get(id)?.name ?? 'an item');
       if (r.kind === 'rejected') { setError(r.step === 'payment' ? `The order was saved but the payment was refused: ${r.message}` : r.message); return; }
       const change = mode === 'counter' && method === 'cash' ? changeDue(total, rec!) : undefined;
       setDone({ text: mode === 'table' ? `Sent to the kitchen and bar for ${table}.` : 'Sale complete.', change, queued: r.kind === 'queued' });
-      attempt.current = null; setLines([]); setReceivedText(''); setReference(''); setTable(''); setPhone(''); setPhoneTouched(false); setCartOpen(false); onChange();
+      attempt.current = null; setLines([]); setReceivedText(''); setReference(''); setTable(''); setPhone(''); setPhoneTouched(false); setCustomer(null); setCartOpen(false); onChange();
       refresh();
     } finally { busyRef.current = false; setBusy(false); }
   }
@@ -87,9 +89,10 @@ export function Counter({ me, onChange }: { me: Session; onChange: () => void })
             const out = !p.available || (p.trackStock && p.stock <= 0); const low = !out && p.trackStock && p.stock <= p.lowStockAt; const n = qtyOf(p.id);
             return (
               <button key={p.id} className={`prod${out ? ' out' : ''}`} disabled={out} onClick={() => { setQty(p.id, 1); if (q) setQ(''); }}
-                aria-label={`${out ? '' : 'Add '}${p.name}, ${fmtGHS(p.price)}${out ? ', sold out' : low ? `, ${p.stock} left` : ''}`}>
+                aria-label={`${out ? '' : 'Add '}${p.name}${variantOf(p) ? ` ${variantOf(p)}` : ''}, ${fmtGHS(p.price)}${p.unit && p.unit !== 'each' ? ` per ${p.unit}` : ''}${out ? ', sold out' : low ? `, ${p.stock} left` : ''}`}>
                 <span style={{ fontWeight: 600 }}>{p.name}</span>
-                <span className="mono">{p.price.toFixed(2)}</span>
+                {variantOf(p) && <span className="hint">{variantOf(p)}</span>}
+                <span className="mono">{p.price.toFixed(2)}{p.unit && p.unit !== 'each' ? <span className="hint"> / {p.unit}</span> : null}</span>
                 {out ? <span className="low">Sold out</span> : low ? <span className="low">{p.stock} left</span> : !p.trackStock ? <span className="hint">Not tracked</span> : null}
                 {n > 0 && <span className="incart">{n} in order</span>}
               </button>
@@ -128,28 +131,29 @@ export function Counter({ me, onChange }: { me: Session; onChange: () => void })
           {live.length === 0 && <p className="hint" style={{ margin: 0 }}>Tap a product to start.</p>}
           {live.map(l => { const p = byId.get(l.productId)!; return (
             <div key={l.productId} className="row line">
-              <div><div style={{ fontWeight: 600 }}>{p.name}</div><div className="mono hint">{fmtGHS(p.price * l.qty)}</div></div>
+              <div><div style={{ fontWeight: 600 }}>{p.name}</div>{variantOf(p) && <div className="hint">{variantOf(p)}</div>}<div className="mono hint">{fmtGHS(p.price * l.qty)}{p.m2PerBox ? ` · ${(l.qty * p.m2PerBox).toFixed(2)} m²` : ''}</div></div>
               <span className="qty"><button aria-label={`Remove one ${p.name}`} onClick={() => setQty(l.productId, -1)}>−</button><span className="mono" aria-label={`${l.qty} ${p.name}`}>{l.qty}</span><button aria-label={`Add one ${p.name}`} onClick={() => setQty(l.productId, 1)}>+</button></span>
             </div>); })}
           {live.length > 0 && <button className="linkbtn" onClick={clearOrder} style={{ alignSelf: 'flex-start' }}>Clear order</button>}
           <div className="row"><span className="display">Total</span><span className="mono" style={{ fontSize: 26 }} aria-live="polite">{fmtGHS(total)}</span></div>
 
-          <div role="group" aria-label="Order type" className="seg">
+          {tablesOn && <div role="group" aria-label="Order type" className="seg">
             <button className="pill" aria-pressed={mode === 'counter'} onClick={() => pickMode('counter')}>Counter sale</button>
             <button className="pill" aria-pressed={mode === 'table'} onClick={() => pickMode('table')}>Table order</button>
-          </div>
+          </div>}
 
-          {mode === 'table' && (
+          {tablesOn && mode === 'table' && (
             <div role="group" aria-label="Choose table" className="tables">
               {TABLES.map(t => <button key={t} className="pill" aria-pressed={table === t} onClick={() => { touch(); setTable(t); }}>{t}</button>)}
             </div>
           )}
 
-          <label className="lbl">Customer phone (optional)
+          {modules.includes('customers') && <CustomerPick value={customer} onPick={c => { touch(); setCustomer(c); }} />}
+          {!customer && <label className="lbl">Customer phone (optional)
             <input className="field" inputMode="tel" autoComplete="off" value={phone} onChange={e => { touch(); setPhone(e.target.value); }} onBlur={() => setPhoneTouched(true)} placeholder="024 555 0142"
               aria-invalid={phoneTouched && !phoneOk} aria-describedby="phone-hint" />
             <span id="phone-hint" className={phoneTouched && !phoneOk ? 'err-text' : 'hint'}>{phoneTouched && !phoneRes.ok ? phoneRes.reason : 'SMS receipts are not switched on yet. The number is saved with the sale.'}</span>
-          </label>
+          </label>}
 
           {mode === 'counter' && <>
             <div role="group" aria-label="Payment method" className="seg">
@@ -179,6 +183,25 @@ export function Counter({ me, onChange }: { me: Session; onChange: () => void })
           </div>
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** Search-and-pick a saved customer for this sale. Needs the internet; without it the cashier can still type a phone number. */
+function CustomerPick({ value, onPick }: { value: Customer | null; onPick: (c: Customer | null) => void }) {
+  const [q, setQ] = useState(''); const [res, setRes] = useState<Customer[]>([]); const [fail, setFail] = useState(false);
+  useEffect(() => {
+    if (q.trim().length < 2) { setRes([]); setFail(false); return; }
+    const t = setTimeout(() => api.customers(q).then(r => { setRes(r.slice(0, 5)); setFail(false); }).catch(() => setFail(true)), 250); return () => clearTimeout(t);
+  }, [q]);
+  if (value) return <div className="row card" style={{ padding: 10 }}><span><b>{value.name}</b>{value.phone && <span className="hint"> · {value.phone}</span>}</span><button className="linkbtn" onClick={() => onPick(null)}>Remove</button></div>;
+  return (
+    <div className="lbl">
+      <label htmlFor="cust-q">Customer (optional)</label>
+      <input id="cust-q" className="field" autoComplete="off" placeholder="Search saved customers by name or phone" value={q} onChange={e => setQ(e.target.value)} />
+      {fail && <span className="hint">Can't search while offline. Type a phone number below instead.</span>}
+      {res.length > 0 && <div className="chips" role="listbox" aria-label="Matching customers">{res.map(c => <button key={c.id} role="option" aria-selected={false} className="pill" onClick={() => { onPick(c); setQ(''); setRes([]); }}>{c.name}{c.phone ? ` · ${c.phone.slice(-4)}` : ''}</button>)}</div>}
+      {q.trim().length >= 2 && !fail && !res.length && <span className="hint">No saved customer matches. Add them on the Customers tab.</span>}
     </div>
   );
 }

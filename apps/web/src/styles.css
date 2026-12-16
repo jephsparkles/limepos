@@ -61,3 +61,12 @@ table{border-collapse:collapse;width:100%}th,td{padding:10px;text-align:left;bor
   .cart-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:16px}
   .side:not(.open) .cart-body{display:none}
 }
+
+.page{display:flex;flex-direction:column;gap:12px;padding:20px;max-width:1100px;margin:0 auto}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;align-items:start}.formgrid .wide{grid-column:1/-1}
+select.field{padding:0 8px}
+.types{border:0;padding:0;margin:0;display:grid;gap:8px}
+.typecard{display:grid;grid-template-columns:auto 1fr;column-gap:10px;padding:12px;border:2px solid var(--ctl);border-radius:12px;background:#fff;cursor:pointer;min-height:56px}
+.typecard input{grid-row:span 2;align-self:center;width:20px;height:20px}.typecard.on{border-color:var(--dark);background:#EEF4DC}
+.steps{margin:0;padding-left:20px;display:grid;gap:4px}
+@media (max-width:720px){.page{padding:12px}.bar{gap:6px}}

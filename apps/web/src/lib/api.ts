@@ -1,4 +1,4 @@
-import type { Order, Product, Session } from '@limepos/shared';
+import type { Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
 import { flush, type Job, type SendResult } from './outbox';
 import { submitSale } from './sale';
 import { cachedName } from './catalogue';
@@ -13,7 +13,28 @@ const call = async (method: string, path: string, body?: unknown) =>
 const json = async <T,>(r: Response): Promise<T> => { if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status, body: await r.json().catch(() => ({})) }); return r.json(); };
 const send = async (path: string, body: unknown): Promise<SendResult> => { const r = await call('POST', path, body); return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }; };
 
+const req = async <T,>(method: string, path: string, body?: unknown) => json<T>(await call(method, path, body));
+export interface BizInfo { business: Business; modules: Module[] }
+export type ProductInput = Partial<Omit<Product, 'id'>> & { reason?: string };
+export type ImportSummary = Pick<ImportPlan, 'errors' | 'warnings'> & { creates: number; updates: number };
+
 export const api = {
+  business: () => req<BizInfo>('GET', '/business'),
+  putBusiness: (b: { name: string; type: string; phone?: string; address?: string }) => req<BizInfo>('PUT', '/business', b),
+  signup: (b: { businessName: string; type: string }) => req<{ businessId: string }>('POST', '/signup', b),
+  addProduct: (p: ProductInput) => req<Product>('POST', '/products', p),
+  editProduct: (id: string, p: ProductInput) => req<Product>('PATCH', `/products/${id}`, p),
+  transfer: (id: string, qty: number, from: 'warehouse' | 'showroom') => req<Product>('POST', `/products/${id}/transfer`, { qty, from }),
+  moves: (id: string) => req<StockMove[]>('GET', `/products/${id}/moves`),
+  importProducts: (rows: Record<string, string>[], rowNumbers: number[], dryRun = false) => req<ImportSummary & { created?: number; updated?: number }>('POST', '/products/import', { rows, rowNumbers, dryRun }),
+  customers: (q = '') => req<Customer[]>('GET', `/customers?q=${encodeURIComponent(q)}`),
+  customer: (id: string) => req<{ customer: Customer; orders: Order[]; totals: { orders: number; spent: number } }>('GET', `/customers/${id}`),
+  addCustomer: (c: Partial<Customer>) => req<Customer>('POST', '/customers', c),
+  editCustomer: (id: string, c: Partial<Customer>) => req<Customer>('PATCH', `/customers/${id}`, c),
+  staff: () => req<StaffMember[]>('GET', '/staff'),
+  addStaff: (s: { name: string; email: string; role: string }) => req<{ staff: StaffMember; resetLink: string }>('POST', '/staff', s),
+  editStaff: (uid: string, s: { name?: string; role?: string; disabled?: boolean }) => req<StaffMember>('PATCH', `/staff/${uid}`, s),
+  resetLink: (uid: string) => req<{ resetLink: string }>('POST', `/staff/${uid}/reset-link`),
   products: () => call('GET', '/products').then(r => json<Product[]>(r)),
   orders: () => call('GET', '/orders').then(r => json<Order[]>(r)),
   attendantReport: () => call('GET', '/reports/attendants').then(r => json<AttendantRow[]>(r)),

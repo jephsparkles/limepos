@@ -8,6 +8,11 @@ const matrix = {
   'product:write': ['owner', 'manager'],
   'report:view': ['owner', 'manager'],
   'staff:manage': ['owner'],
+  'staff:view': ['owner', 'manager'],
+  'customer:read': ['owner', 'manager', 'attendant'],
+  'customer:write': ['owner', 'manager', 'attendant'],
+  'stock:transfer': ['owner', 'manager'],
+  'business:write': ['owner'],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof matrix;
 export const can = (role: Role, p: Permission) => (matrix[p] as readonly Role[]).includes(role);

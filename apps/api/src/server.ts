@@ -3,25 +3,33 @@ import { getAuth } from 'firebase-admin/auth';
 import { createApp } from './app';
 import { MemoryRepo } from './repo/memory';
 import { FirestoreRepo } from './repo/firestore';
-import { devVerifier, firebaseVerifier } from './auth';
+import { FirebaseAuthAdmin, MemoryAuthAdmin } from './auth-admin';
+import { devIdentity, devVerifier, type Identity, type IdentityVerifier, type Verifier } from './auth';
+import type { Role } from '@limepos/shared';
+import { seedDemo } from './seed';
 
+process.on('unhandledRejection', e => console.error('Unhandled rejection (server kept running):', e));
 const prod = process.env.NODE_ENV === 'production';
-let repo, verifier;
-if (prod || process.env.USE_FIREBASE === '1') {
-  // Railway/Vercel-style hosts: put the whole service-account JSON in FIREBASE_SERVICE_ACCOUNT_JSON. Locally: GOOGLE_APPLICATION_CREDENTIALS=path.
-  const sa = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  initializeApp({ credential: sa ? cert(JSON.parse(sa)) : applicationDefault() });
-  repo = new FirestoreRepo();
-  verifier = firebaseVerifier(async t => { const d = await getAuth().verifyIdToken(t); return { uid: d.uid, name: d.name, role: d.role as never, businessId: d.businessId as string }; });
-} else {
-  console.warn('DEV MODE: in-memory data, dev tokens enabled (token: dev:<uid>:<name>:<role>:<businessId>)');
-  const mem = new MemoryRepo(); repo = mem; verifier = devVerifier;
-  const seed: [string, string, number, number, number, boolean][] = [
-    ['Bread', 'Food', 12, 8, 40, true], ['Malta Guinness', 'Drinks', 15, 10, 30, true], ['Milo', 'Drinks', 37, 28, 12, true], ['Club Beer', 'Drinks', 15, 9, 4, true],
-    ['Jollof Rice & Chicken', 'Mains', 35, 18, 0, false], ['Banku & Tilapia', 'Mains', 55, 30, 0, false], ['Waakye Special', 'Mains', 32, 16, 0, false], ['Fries', 'Sides', 15, 6, 25, true],
-  ];
-  seed.forEach(([name, category, price, costPrice, stock, trackStock], i) =>
-    mem.saveProduct('sweetmango', { id: `p${i + 1}`, name, category, price, costPrice, stock, trackStock, lowStockAt: 5, available: true }));
-}
 const port = Number(process.env.PORT ?? 8080);
-createApp(repo, verifier).listen(port, () => console.log(`Lime POS API on :${port}`));
+
+async function main() {
+  if (prod || process.env.USE_FIREBASE === '1') {
+    // Railway-style hosts: put the whole service-account JSON in FIREBASE_SERVICE_ACCOUNT_JSON. Locally: GOOGLE_APPLICATION_CREDENTIALS=path.
+    const sa = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    initializeApp({ credential: sa ? cert(JSON.parse(sa)) : applicationDefault() });
+    // checkRevoked=true so a disabled staff member is locked out immediately, not after their token expires. Results are cached for 60s to keep requests fast.
+    const cache = new Map<string, { at: number; id: Identity | null }>();
+    const identity: IdentityVerifier = async t => {
+      const hit = cache.get(t); if (hit && Date.now() - hit.at < 60_000) return hit.id;
+      let id: Identity | null = null;
+      try { const d = await getAuth().verifyIdToken(t, true); id = { uid: d.uid, name: d.name ?? d.email ?? d.uid, email: d.email, role: d.role as Role | undefined, businessId: d.businessId as string | undefined }; } catch { id = null; }
+      if (cache.size > 5000) cache.clear(); cache.set(t, { at: Date.now(), id }); return id;
+    };
+    const verifier: Verifier = async t => { const i = await identity(t); return i?.role && i.businessId ? { uid: i.uid, name: i.name, role: i.role, businessId: i.businessId } : null; };
+    return createApp(new FirestoreRepo(), verifier, { authAdmin: new FirebaseAuthAdmin(), identity });
+  }
+  console.warn('DEV MODE: in-memory data, dev tokens enabled (token: dev:<uid>:<name>:<role>:<businessId>)');
+  const repo = new MemoryRepo(); await seedDemo(repo);
+  return createApp(repo, devVerifier, { authAdmin: new MemoryAuthAdmin(), identity: devIdentity });
+}
+main().then(app => app.listen(port, () => console.log(`Lime POS API on :${port}`))).catch(e => { console.error('Failed to start:', e); process.exit(1); });

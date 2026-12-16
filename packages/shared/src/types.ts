@@ -3,16 +3,33 @@ export type PaymentMethod = 'cash' | 'momo' | 'card';
 export type OrderStatus = 'new' | 'in_progress' | 'ready' | 'served' | 'paid' | 'void';
 export type OrderKind = 'counter' | 'table';
 
+export type BusinessType = 'restaurant' | 'shop' | 'showroom';
+export type Unit = 'each' | 'box' | 'piece' | 'set' | 'pair';
+export type CustomerKind = 'individual' | 'contractor' | 'company';
+
+/** Each size/finish combination is its own product (own SKU, own stock). `group` ties the family together. */
 export interface Product {
   id: string; name: string; category: string;
-  price: number;            // selling price, GHS (minor-unit safe via pesewas helpers)
-  costPrice: number;        // foundation for Phase 2 margin reports
-  trackStock: boolean; stock: number; lowStockAt: number; available: boolean;
+  sku?: string; group?: string; size?: string; finish?: string;
+  unit?: Unit;              // default 'each'
+  m2PerBox?: number;        // tiles: coverage of one box, so m2 can be converted to boxes
+  price: number;            // selling price per unit, GHS
+  costPrice: number;        // for margin reports
+  trackStock: boolean;
+  stock: number;            // sellable stock at the showroom / counter. Sales deduct from here
+  warehouseStock?: number;  // second location; moved to the showroom with a transfer
+  lowStockAt: number; available: boolean;
 }
+export interface Business { id: string; name: string; type: BusinessType; phone?: string; address?: string; createdAt: string; ownerUid?: string }
+export interface Customer { id: string; name: string; kind: CustomerKind; phone?: string; email?: string; address?: string; notes?: string; createdAt: string; createdBy: string }
+export interface StaffMember { uid: string; name: string; email: string; role: Role; disabled: boolean; createdAt: string }
+/** Append-only record of stock changes that are not sales. */
+export interface StockMove { id: string; productId: string; kind: 'transfer' | 'import' | 'adjust'; location?: 'showroom' | 'warehouse'; qty: number; note?: string; by: string; at: string }
 export interface OrderItem { productId: string; name: string; qty: number; unitPrice: number; note?: string }
 export interface Order {
   id: string; businessId: string; kind: OrderKind; table?: string; customerPhone?: string;
   items: OrderItem[]; total: number; status: OrderStatus;
+  customerId?: string; customerName?: string;
   attendantId: string; attendantName: string;   // who took the order
   createdAt: string; sentAt?: string; readyAt?: string; servedAt?: string; paidAt?: string;
   modifications: number;                          // edits after creation, for performance tracking

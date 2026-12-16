@@ -5,9 +5,31 @@ export function describeError(status: number, body: any, nameOf: (id: string) =>
   if (code === 'unavailable') return `${nameOf(body.productId)} is no longer available. Remove it from the order.`;
   if (code === 'overpayment') return `That payment is more than the amount due${typeof body.due === 'number' ? ` (GHS ${body.due.toFixed(2)})` : ''}.`;
   if (code === 'bad_transition') return 'That order has already moved on and cannot be changed this way.';
+  const named: Record<string, string> = {
+    sku_taken: 'That SKU is already used by another product. SKUs must be unique.',
+    m2_needs_box: 'Square metres per box only applies to products sold by the box.',
+    tables_not_available: 'This business does not take table orders.',
+    customer_not_found: 'That customer no longer exists. Pick another or clear the customer.',
+    email_in_use: 'That email already belongs to another business on Lime POS.',
+    already_staff: 'That person is already on your team.',
+    role_not_available: 'That role is not available for your type of business.',
+    cannot_change_self: 'You cannot change your own account here.',
+    cannot_change_owner: 'The owner account cannot be changed here.',
+    import_has_errors: 'The file still has errors. Fix them and upload again.',
+    bad_phone: 'Enter a phone number like 024 555 0142.',
+    already_has_business: 'This account already belongs to a business.',
+    business_not_set_up: 'This business has not been set up yet.',
+  };
+  if (code && named[code]) return named[code];
   if (status === 400) return 'Some details are not valid. Check the quantities, phone number and payment reference.';
   if (status === 401) return 'Your session expired. Sign out and sign in again, then retry.';
   if (status === 403) return 'You do not have permission to do that. Ask a manager.';
   if (status === 404) return 'The server could not find that order.';
   return `The server refused this request (code ${status}).`;
 }
+
+/** For caught errors: an HTTP refusal explains itself; anything else means the server could not be reached at all. */
+export const errText = (e: unknown, nameOf?: (id: string) => string): string => {
+  const x = e as { status?: number; body?: unknown };
+  return typeof x?.status === 'number' ? describeError(x.status, x.body, nameOf) : 'Cannot reach the server. Check your internet connection and that the API is running.';
+};

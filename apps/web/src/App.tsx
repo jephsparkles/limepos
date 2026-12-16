@@ -1,29 +1,33 @@
 import { useEffect, useState } from 'react';
-import type { Role, Session } from '@limepos/shared';
-import { can } from '@limepos/shared';
+import type { Session } from '@limepos/shared';
+import { can, modulesFor } from '@limepos/shared';
 import { signOut, onAuthStateChanged } from 'firebase/auth';
-import { mockSession, setToken, setTokenProvider, sync } from './lib/api';
-import { auth, firebaseEnabled } from './lib/firebase';
-import { defaultTab, sessionFromClaims } from './lib/session';
+import { api, mockSession, setToken, setTokenProvider, sync, type BizInfo } from './lib/api';
+import { auth, firebaseEnabled, signupState } from './lib/firebase';
+import { sessionFromClaims } from './lib/session';
+import { defaultTab, tabsFor, type Tab } from './lib/tabs';
 import { Login } from './screens/Login';
 import { pending, rejectedList, dismissRejected, type Rejected } from './lib/outbox';
-import { describeError } from './lib/errors';
+import { describeError, errText } from './lib/errors';
 import { cachedName } from './lib/catalogue';
 import { Counter } from './screens/Counter';
 import { Kitchen } from './screens/Kitchen';
 import { Dashboard } from './screens/Dashboard';
+import { Products } from './screens/Products';
+import { Customers } from './screens/Customers';
+import { Staff } from './screens/Staff';
+import { Setup } from './screens/Setup';
+
+const BIZ_CACHE = 'limepos.business.v1';
+const readBiz = (id: string): BizInfo | null => { try { const b = JSON.parse(localStorage.getItem(BIZ_CACHE) ?? 'null') as BizInfo | null; return b?.business.id === id ? b : null; } catch { return null; } };
 
 const DEMO: Session[] = [
   { uid: 'k1', name: 'Kofi Asante', role: 'attendant', businessId: 'sweetmango' },
   { uid: 'a1', name: 'Ama Boateng', role: 'attendant', businessId: 'sweetmango' },
   { uid: 'c1', name: 'Chef Yaw', role: 'kitchen', businessId: 'sweetmango' },
   { uid: 'm1', name: 'Mary Owusu', role: 'manager', businessId: 'sweetmango' },
-];
-type Tab = 'counter' | 'kitchen' | 'dashboard';
-const TABS: { id: Tab; label: string; roles: Role[] }[] = [
-  { id: 'counter', label: 'Sell', roles: ['owner', 'manager', 'attendant'] },
-  { id: 'kitchen', label: 'Kitchen', roles: ['owner', 'manager', 'attendant', 'kitchen'] },
-  { id: 'dashboard', label: 'Dashboard', roles: ['owner', 'manager'] },
+  { uid: 'o2', name: 'Efua Owner', role: 'owner', businessId: 'tilehub' },
+  { uid: 'a2', name: 'Kwesi Sales', role: 'attendant', businessId: 'tilehub' },
 ];
 
 function useOnline() {
@@ -35,6 +39,7 @@ function useOnline() {
 export function App() {
   const [me, setMe] = useState<Session | null>(null);
   const [tab, setTab] = useState<Tab>('counter');
+  const [biz, setBiz] = useState<BizInfo | 'missing' | null>(null); const [bizErr, setBizErr] = useState('');
   const [queued, setQueued] = useState(pending());
   const [rejected, setRejected] = useState<Rejected[]>(rejectedList());
   const refresh = () => { setQueued(pending()); setRejected(rejectedList()); };
@@ -42,7 +47,7 @@ export function App() {
 
   const [authReady, setAuthReady] = useState(!firebaseEnabled);
   const [noAccess, setNoAccess] = useState<string | null>(null);
-  const signIn = (s: Session) => { setToken(mockSession(s)); setMe(s); };   // demo mode: token must exist before the first screen fetches
+  const signIn = (s: Session) => { setToken(mockSession(s)); setBiz(null); setMe(s); };   // demo mode: token must exist before the first screen fetches
   const logOut = () => { if (auth) signOut(auth); else setMe(null); };
 
   // Firebase mode: role and business come from the account's custom claims (set by scripts/set-claims.mjs).
@@ -52,11 +57,23 @@ export function App() {
     return onAuthStateChanged(auth, async u => {
       if (!u) { setMe(null); setNoAccess(null); setAuthReady(true); return; }
       setTokenProvider(() => u.getIdToken());
+      if (signupState.inFlight) { setAuthReady(true); return; }   // brand-new owner: the business is being created, claims arrive in a moment
       const s = sessionFromClaims(u, (await u.getIdTokenResult(true)).claims);   // true = fetch fresh claims
-      if (s) { setMe(s); setNoAccess(null); setTab(defaultTab(s.role)); } else { setMe(null); setNoAccess(u.email ?? 'your account'); }
+      if (s) { setBiz(null); setMe(s); setNoAccess(null); } else { setMe(null); setNoAccess(u.email ?? 'your account'); }
       setAuthReady(true);
     });
   }, [recheck]);
+  // Which screens a business gets depends on its type, so load that first. Cached copy keeps the till working offline.
+  const [bizTry, setBizTry] = useState(0);
+  useEffect(() => {
+    if (!me) return; let live = true; setBizErr('');
+    api.business().then(b => { if (!live) return; try { localStorage.setItem(BIZ_CACHE, JSON.stringify(b)); } catch { /* optional */ } setBiz(b); })
+      .catch(e => { if (!live) return; if ((e as { body?: { error?: string } }).body?.error === 'business_not_set_up') { setBiz('missing'); return; }
+        const c = readBiz(me.businessId); if (c) setBiz(c); else setBizErr(errText(e)); });
+    return () => { live = false; };
+  }, [me, bizTry]);
+  const modules = biz && biz !== 'missing' ? biz.modules : modulesFor('shop');
+  useEffect(() => { if (me && biz && biz !== 'missing') setTab(defaultTab(me.role, biz.modules)); }, [me, biz]);
   useEffect(() => {
     if (!me) return;
     const tick = async () => { if (navigator.onLine) await sync(); refresh(); };
@@ -70,15 +87,28 @@ export function App() {
       <h1 className="display" style={{ fontSize: 28 }}>Lime POS</h1>
       <p style={{ color: 'var(--muted)' }}>Demo sign-in for local development only. Set the VITE_FIREBASE_* values to use real accounts.</p>
       <div style={{ display: 'grid', gap: 10 }}>
-        {DEMO.map(s => <button key={s.uid} className="btn ghost" onClick={() => { signIn(s); setTab(TABS.find(t => t.roles.includes(s.role))!.id === 'counter' ? 'counter' : s.role === 'kitchen' ? 'kitchen' : 'dashboard'); }}>{s.name} · {s.role}</button>)}
+        {DEMO.map(s => <button key={s.uid} className="btn ghost" onClick={() => signIn(s)}>{s.name} · {s.role}</button>)}
       </div>
     </main>
   );
-  const tabs = TABS.filter(t => t.roles.includes(me.role));
+  if (bizErr) return (
+    <main style={{ maxWidth: 460, margin: '10vh auto', padding: 20, display: 'grid', gap: 12 }}>
+      <h1 className="display" style={{ fontSize: 24, margin: 0 }}>Can't reach your business</h1>
+      <p role="alert">{bizErr}</p>
+      <button className="btn" onClick={() => setBizTry(n => n + 1)}>Try again</button><button className="btn ghost" onClick={logOut}>Sign out</button>
+    </main>);
+  if (!biz) return <main style={{ padding: 20 }} role="status">Loading your business…</main>;
+  if (biz === 'missing') return me.role === 'owner' ? <Setup onDone={b => { setBiz(b); }} /> : (
+    <main style={{ maxWidth: 460, margin: '10vh auto', padding: 20, display: 'grid', gap: 12 }}>
+      <h1 className="display" style={{ fontSize: 24, margin: 0 }}>Almost ready</h1>
+      <p role="status">Your owner has not finished setting up the business yet. Ask them to sign in and complete setup, then check again.</p>
+      <button className="btn" onClick={() => setBizTry(n => n + 1)}>Check again</button><button className="btn ghost" onClick={logOut}>Sign out</button>
+    </main>);
+  const tabs = tabsFor(me.role, modules);
   return (
     <>
       <header className="bar">
-        <span className="display" style={{ fontSize: 18, color: 'var(--lime)' }}>LIME <span style={{ color: '#fff' }}>POS</span></span>
+        <span className="display" style={{ fontSize: 18, color: 'var(--lime)' }}>LIME <span style={{ color: '#fff' }}>POS</span></span><span style={{ fontSize: 13, color: '#D7DEC2' }}>{biz.business.name}</span>
         <nav aria-label="Main">{tabs.map(t => <button key={t.id} className="tab" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>{t.label}</button>)}</nav>
         <span style={{ flexGrow: 1 }} />
         <span style={{ fontSize: 13 }}>{me.name}</span>
@@ -98,8 +128,11 @@ export function App() {
           </ul>
         </section>
       )}
-      {tab === 'counter' && can(me.role, 'order:create') && <Counter me={me} onChange={refresh} />}
-      {tab === 'kitchen' && <Kitchen me={me} />}
+      {tab === 'counter' && can(me.role, 'order:create') && <Counter me={me} modules={modules} onChange={refresh} />}
+      {tab === 'kitchen' && modules.includes('kitchen') && <Kitchen me={me} />}
+      {tab === 'products' && <Products modules={modules} />}
+      {tab === 'customers' && <Customers me={me} />}
+      {tab === 'staff' && <Staff me={me} modules={modules} />}
       {tab === 'dashboard' && can(me.role, 'report:view') && <Dashboard />}
     </>
   );

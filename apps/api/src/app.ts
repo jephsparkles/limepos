@@ -1,29 +1,33 @@
-import express from 'express';
+import 'express-async-errors';   // async handlers that throw become 500s instead of crashing the process
+import express, { type ErrorRequestHandler } from 'express';
 import cors from 'cors';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { orderTotal, toPesewas, fromPesewas, type Order, type PaymentEntry, type Product, type OrderStatus } from '@limepos/shared';
+import { orderTotal, toPesewas, fromPesewas, modulesFor, type Customer, type Order, type PaymentEntry, type OrderStatus } from '@limepos/shared';
 import type { Repo } from './repo/types';
-import { authenticate, require_, type Verifier } from './auth';
+import { authenticate, authenticateIdentity, devIdentity, require_, type IdentityVerifier, type Verifier } from './auth';
+import { MemoryAuthAdmin, type AuthAdmin } from './auth-admin';
+import type { Ctx } from './routes/ctx';
+import { registerProducts } from './routes/products';
+import { registerCustomers } from './routes/customers';
+import { registerStaff } from './routes/staff';
+import { registerBusiness } from './routes/business';
 
 const itemSchema = z.object({ productId: z.string(), qty: z.number().int().positive().max(999), note: z.string().max(140).optional() });
 const orderSchema = z.object({
   id: z.string().uuid().optional(),   // device-generated so payments can be queued offline against it
   clientRef: z.string().min(8), kind: z.enum(['counter', 'table']), table: z.string().optional(),
-  customerPhone: z.string().regex(/^\+?\d{9,15}$/).optional(), items: z.array(itemSchema).min(1),
+  customerPhone: z.string().regex(/^\+?\d{9,15}$/).optional(), customerId: z.string().max(80).optional(), items: z.array(itemSchema).min(1),
 });
 const paySchema = z.object({ clientRef: z.string().min(8), method: z.enum(['cash', 'momo', 'card']), amount: z.number().positive(), reference: z.string().optional() });
-const productSchema = z.object({
-  id: z.string().optional(), name: z.string().min(1), category: z.string().min(1), price: z.number().nonnegative(),
-  costPrice: z.number().nonnegative().default(0), trackStock: z.boolean().default(true), stock: z.number().int().nonnegative().default(0),
-  lowStockAt: z.number().int().nonnegative().default(5), available: z.boolean().default(true),
-});
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
   new: ['in_progress', 'void'], in_progress: ['ready', 'void'], ready: ['served', 'void'], served: ['paid'], paid: [], void: [],
 };
 const DELAY_MINUTES = 30;
 
-export function createApp(repo: Repo, verifier: Verifier, now: () => Date = () => new Date()) {
+export interface AppOptions { now?: () => Date; authAdmin?: AuthAdmin; identity?: IdentityVerifier }
+export function createApp(repo: Repo, verifier: Verifier, opts: AppOptions = {}) {
+  const now = opts.now ?? (() => new Date());
   const app = express();
   // CORS_ORIGINS=https://app.limepos.net,https://limepos.net  (comma separated). Unset = any origin (dev only).
   const origins = process.env.CORS_ORIGINS?.split(',').map(o => o.trim()).filter(Boolean);
@@ -31,20 +35,22 @@ export function createApp(repo: Repo, verifier: Verifier, now: () => Date = () =
   app.get('/health', (_q, r) => r.json({ ok: true }));
   const auth = authenticate(verifier);
 
-  // ---- products
-  app.get('/products', auth, async (q, r) => r.json(await repo.listProducts(q.session!.businessId)));
-  app.post('/products', auth, require_('product:write'), async (q, r) => {
-    const p = productSchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
-    const prod: Product = { ...p.data, id: p.data.id ?? randomUUID() };
-    await repo.saveProduct(q.session!.businessId, prod); r.status(201).json(prod);
-  });
+  const identityVerifier = opts.identity ?? devIdentity;
+  const ctx: Ctx = { repo, now, auth, authAdmin: opts.authAdmin ?? new MemoryAuthAdmin(), identity: authenticateIdentity(identityVerifier), identityVerifier };
+  registerBusiness(app, ctx); registerProducts(app, ctx); registerCustomers(app, ctx); registerStaff(app, ctx);
 
   // ---- orders. attendant is ALWAYS taken from the session, never from the request body.
   app.post('/orders', auth, require_('order:create'), async (q, r) => {
     const s = q.session!; const p = orderSchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
     const dup = await repo.findOrderByClientRef(s.businessId, p.data.clientRef);
     if (dup) return r.status(200).json(dup);                       // idempotent replay from offline outbox
-    const items: Order['items'] = []; const touched: Product[] = [];
+    if (p.data.kind === 'table') {                                   // tables and the kitchen exist only for restaurants
+      const biz = await repo.getBusiness(s.businessId);
+      if (biz && !modulesFor(biz.type).includes('tables')) return r.status(409).json({ error: 'tables_not_available' });
+    }
+    let customer: Customer | undefined;
+    if (p.data.customerId) { customer = await repo.getCustomer(s.businessId, p.data.customerId); if (!customer) return r.status(409).json({ error: 'customer_not_found' }); }
+    const items: Order['items'] = []; const touched: import('@limepos/shared').Product[] = [];
     for (const it of p.data.items) {
       const prod = await repo.getProduct(s.businessId, it.productId);
       if (!prod || !prod.available) return r.status(409).json({ error: 'unavailable', productId: it.productId });
@@ -56,7 +62,7 @@ export function createApp(repo: Repo, verifier: Verifier, now: () => Date = () =
     }
     const t = now().toISOString();
     const order: Order = {
-      id: p.data.id ?? randomUUID(), businessId: s.businessId, kind: p.data.kind, table: p.data.table, customerPhone: p.data.customerPhone,
+      id: p.data.id ?? randomUUID(), businessId: s.businessId, kind: p.data.kind, table: p.data.table, customerPhone: p.data.customerPhone ?? customer?.phone, customerId: customer?.id, customerName: customer?.name,
       items, total: orderTotal(items), status: p.data.kind === 'table' ? 'new' : 'served', attendantId: s.uid, attendantName: s.name,
       createdAt: t, sentAt: p.data.kind === 'table' ? t : undefined, modifications: 0, clientRef: p.data.clientRef,
     };
@@ -129,5 +135,12 @@ export function createApp(repo: Repo, verifier: Verifier, now: () => Date = () =
     const cutoff = now().getTime() - DELAY_MINUTES * 60000;
     r.json((await repo.listOrders(q.session!.businessId)).filter(o => o.kind === 'table' && ['new', 'in_progress'].includes(o.status) && Date.parse(o.sentAt ?? o.createdAt) < cutoff));
   });
+  app.use((_q, r) => r.status(404).json({ error: 'not_found' }));
+  const onError: ErrorRequestHandler = (err, _q, r, _n) => {
+    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+    if (status === 500) console.error('API error:', err);
+    r.status(status).json({ error: status === 500 ? 'server_error' : 'bad_request' });
+  };
+  app.use(onError);
   return app;
 }

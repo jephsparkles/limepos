@@ -10,3 +10,5 @@ const cfg = {
 /** No config = demo mode (local development only: the live API refuses demo tokens). */
 export const firebaseEnabled = Boolean(cfg.apiKey && cfg.projectId && cfg.appId);
 export const auth = firebaseEnabled ? getAuth(initializeApp(cfg)) : null;
+/** True while a brand-new owner is mid-signup (account made, business not yet), so App does not show "not assigned to a business". */
+export const signupState = { inFlight: false };

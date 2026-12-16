@@ -77,7 +77,7 @@ describe('table orders, voids and attendant reporting', () => {
     const k = rep.find((x: any) => x.attendantId === 'k1'); expect(k.orders).toBe(2); expect(k.revenue).toBe(36); expect(k.avgTicket).toBe(18);
   });
   it('flags table orders stuck over 30 minutes', async () => {
-    let t = new Date('2026-11-18T12:00:00Z'); const a2 = createApp(new MemoryRepo(), devVerifier, () => t);
+    let t = new Date('2026-11-18T12:00:00Z'); const a2 = createApp(new MemoryRepo(), devVerifier, { now: () => t });
     const p = (await request(a2).post('/products').set('Authorization', mgr).send({ name: 'Tilapia', category: 'Mains', price: 55, stock: 5 })).body;
     await request(a2).post('/orders').set('Authorization', ama).send({ clientRef: 'ref-0010', kind: 'table', table: 'T7', items: [{ productId: p.id, qty: 1 }] });
     t = new Date('2026-11-18T12:32:00Z');
