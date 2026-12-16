@@ -25,7 +25,7 @@ export interface Business { id: string; name: string; type: BusinessType; phone?
 export interface Customer { id: string; name: string; kind: CustomerKind; phone?: string; email?: string; address?: string; notes?: string; createdAt: string; createdBy: string }
 export interface StaffMember { uid: string; name: string; email: string; role: Role; disabled: boolean; createdAt: string }
 /** Append-only record of stock changes that are not sales. */
-export interface StockMove { id: string; productId: string; kind: 'transfer' | 'import' | 'adjust'; location?: 'showroom' | 'warehouse'; qty: number; note?: string; by: string; at: string }
+export interface StockMove { id: string; productId: string; kind: 'transfer' | 'import' | 'adjust' | 'receive'; location?: 'showroom' | 'warehouse'; qty: number; note?: string; by: string; at: string }
 export interface OrderItem { productId: string; name: string; qty: number; unitPrice: number; note?: string }
 export interface Order {
   id: string; businessId: string; kind: OrderKind; table?: string; customerPhone?: string;

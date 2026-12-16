@@ -17,6 +17,8 @@ service cloud.firestore {
     match /businesses/{b}/stockMoves/{id} { allow read: if inBusiness(b) && isManager(); allow write: if false; }
     match /businesses/{b}/documents/{id} { allow read: if inBusiness(b); allow write: if false; }
     match /businesses/{b}/jobs/{id}      { allow read: if inBusiness(b); allow write: if false; }
+    match /businesses/{b}/suppliers/{id}      { allow read: if inBusiness(b) && isManager(); allow write: if false; }
+    match /businesses/{b}/purchaseOrders/{id} { allow read: if inBusiness(b) && isManager(); allow write: if false; }
     match /{document=**} { allow read, write: if false; }
   }
 }

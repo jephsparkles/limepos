@@ -1,4 +1,4 @@
-import type { Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
+import type { PurchaseOrder, Supplier, Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
 import { flush, type Job, type SendResult } from './outbox';
 import { submitSale } from './sale';
 import { cachedName } from './catalogue';
@@ -30,6 +30,14 @@ export const api = {
   createJob: (b: { type: JobType; customerId: string; invoiceId?: string; siteAddress?: string; scheduledFor: string; timeSlot?: string; assigneeUid?: string; notes?: string }) => req<DeliveryJob>('POST', '/jobs', b),
   editJob: (id: string, b: { siteAddress?: string; scheduledFor?: string; timeSlot?: string; assigneeUid?: string | null; notes?: string }) => req<DeliveryJob>('PATCH', `/jobs/${id}`, b),
   jobStatus: (id: string, b: { status: JobStatus; note?: string; receivedBy?: string }) => req<DeliveryJob>('POST', `/jobs/${id}/status`, b),
+  suppliers: () => req<Supplier[]>('GET', '/suppliers'),
+  addSupplier: (b: Partial<Supplier>) => req<Supplier>('POST', '/suppliers', b),
+  editSupplier: (id: string, b: Partial<Supplier>) => req<Supplier>('PATCH', `/suppliers/${id}`, b),
+  pos: () => req<PurchaseOrder[]>('GET', '/purchase-orders'),
+  createPo: (b: { supplierId: string; lines: { productId?: string; description?: string; qty: number; unitCost: number }[]; otherCharges?: number; expectedDate?: string; notes?: string }) => req<PurchaseOrder>('POST', '/purchase-orders', b),
+  receivePo: (id: string, b: { clientRef: string; lines: { index: number; qty: number }[]; location?: 'warehouse' | 'showroom'; note?: string }) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/receive`, b),
+  payPo: (id: string, b: { clientRef: string; amount: number; method: string; reference?: string }) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/payments`, b),
+  cancelPo: (id: string) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/cancel`),
   creditDoc: (id: string, b: { lines: { index: number; qty: number }[]; restock: boolean; reason?: string }) => req<Doc>('POST', `/documents/${id}/credits`, b),
   refundDoc: (id: string, b: { amount: number; method: string; reference?: string; clientRef: string }) => req<Doc>('POST', `/documents/${id}/refunds`, b),
   voidDoc: (id: string) => req<Doc>('POST', `/documents/${id}/void`),

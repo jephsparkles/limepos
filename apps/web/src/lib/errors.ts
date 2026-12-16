@@ -35,6 +35,11 @@ export function describeError(status: number, body: any, nameOf: (id: string) =>
     invoice_customer_mismatch: 'That invoice belongs to a different customer.',
     assignee_not_available: 'That person cannot be assigned (disabled, or kitchen staff).',
     job_closed: 'This job is finished or cancelled, so it cannot be changed. Create a new job.',
+    supplier_not_found: 'That supplier no longer exists.',
+    not_receivable: 'This order is already fully received or cancelled.',
+    receive_exceeds_order: 'You cannot receive more than was ordered. Check the quantities.',
+    bad_receive_line: 'One of the received lines is not valid.',
+    po_has_activity: 'Goods or payments are already recorded on this order, so it cannot be cancelled.',
     business_not_set_up: 'This business has not been set up yet.',
   };
   if (code && named[code]) return named[code];

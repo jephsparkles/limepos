@@ -18,6 +18,9 @@ const matrix = {
   'job:read': ['owner', 'manager', 'attendant'],
   'job:write': ['owner', 'manager'],
   'job:status': ['owner', 'manager', 'attendant'],
+  'purchase:read': ['owner', 'manager'],
+  'purchase:write': ['owner', 'manager'],
+  'purchase:pay': ['owner'],
   'doc:void': ['owner', 'manager'],
   'business:write': ['owner'],
 } as const satisfies Record<string, readonly Role[]>;

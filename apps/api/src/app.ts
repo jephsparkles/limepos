@@ -14,6 +14,7 @@ import { registerStaff } from './routes/staff';
 import { registerBusiness } from './routes/business';
 import { registerDocuments } from './routes/documents';
 import { registerJobs } from './routes/jobs';
+import { registerPurchasing } from './routes/purchasing';
 
 const itemSchema = z.object({ productId: z.string(), qty: z.number().int().positive().max(999), note: z.string().max(140).optional() });
 const orderSchema = z.object({
@@ -39,7 +40,7 @@ export function createApp(repo: Repo, verifier: Verifier, opts: AppOptions = {})
 
   const identityVerifier = opts.identity ?? devIdentity;
   const ctx: Ctx = { repo, now, auth, authAdmin: opts.authAdmin ?? new MemoryAuthAdmin(), identity: authenticateIdentity(identityVerifier), identityVerifier };
-  registerBusiness(app, ctx); registerProducts(app, ctx); registerCustomers(app, ctx); registerStaff(app, ctx); registerDocuments(app, ctx); registerJobs(app, ctx);
+  registerBusiness(app, ctx); registerProducts(app, ctx); registerCustomers(app, ctx); registerStaff(app, ctx); registerDocuments(app, ctx); registerJobs(app, ctx); registerPurchasing(app, ctx);
 
   // ---- orders. attendant is ALWAYS taken from the session, never from the request body.
   app.post('/orders', auth, require_('order:create'), async (q, r) => {
