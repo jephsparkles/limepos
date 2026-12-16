@@ -40,6 +40,9 @@ export function describeError(status: number, body: any, nameOf: (id: string) =>
     receive_exceeds_order: 'You cannot receive more than was ordered. Check the quantities.',
     bad_receive_line: 'One of the received lines is not valid.',
     po_has_activity: 'Goods or payments are already recorded on this order, so it cannot be cancelled.',
+    future_date: 'The date cannot be in the future.',
+    reason_required: 'Give a short reason (at least 3 letters).',
+    bad_period: 'The start date must be before the end date.',
     business_not_set_up: 'This business has not been set up yet.',
   };
   if (code && named[code]) return named[code];

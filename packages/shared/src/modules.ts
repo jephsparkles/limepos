@@ -1,7 +1,7 @@
 import type { BusinessType } from './types';
 /** What each business type gets. Kitchen and tables exist only for restaurants. */
-export type Module = 'counter' | 'tables' | 'kitchen' | 'products' | 'customers' | 'staff' | 'dashboard' | 'warehouse' | 'documents' | 'settings' | 'jobs' | 'purchasing';
-const BASE: Module[] = ['counter', 'products', 'customers', 'staff', 'dashboard', 'settings'];
+export type Module = 'counter' | 'tables' | 'kitchen' | 'products' | 'customers' | 'staff' | 'dashboard' | 'warehouse' | 'documents' | 'settings' | 'jobs' | 'purchasing' | 'accounting';
+const BASE: Module[] = ['counter', 'products', 'customers', 'staff', 'dashboard', 'settings', 'accounting'];
 const TRADE: Module[] = [...BASE, 'documents', 'purchasing'];   // quotes and invoices
 export const modulesFor = (t: BusinessType): Module[] => t === 'restaurant' ? [...BASE, 'tables', 'kitchen'] : t === 'showroom' ? [...TRADE, 'warehouse', 'jobs'] : TRADE;
 export const BUSINESS_TYPES: { id: BusinessType; label: string; blurb: string }[] = [

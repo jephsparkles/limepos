@@ -1,4 +1,4 @@
-import type { PurchaseOrder, Supplier, Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
+import type { Expense, Financials, PurchaseOrder, Supplier, Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
 import { flush, type Job, type SendResult } from './outbox';
 import { submitSale } from './sale';
 import { cachedName } from './catalogue';
@@ -38,6 +38,10 @@ export const api = {
   receivePo: (id: string, b: { clientRef: string; lines: { index: number; qty: number }[]; location?: 'warehouse' | 'showroom'; note?: string }) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/receive`, b),
   payPo: (id: string, b: { clientRef: string; amount: number; method: string; reference?: string }) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/payments`, b),
   cancelPo: (id: string) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/cancel`),
+  financial: (from: string, to: string) => req<Financials>('GET', `/reports/financial?from=${from}&to=${to}`),
+  expenses: (from: string, to: string) => req<Expense[]>('GET', `/expenses?from=${from}&to=${to}`),
+  addExpense: (b: { date: string; category: string; description: string; amount: number; method: string; reference?: string }) => req<Expense>('POST', '/expenses', b),
+  voidExpense: (id: string, reason: string) => req<Expense>('POST', `/expenses/${id}/void`, { reason }),
   creditDoc: (id: string, b: { lines: { index: number; qty: number }[]; restock: boolean; reason?: string }) => req<Doc>('POST', `/documents/${id}/credits`, b),
   refundDoc: (id: string, b: { amount: number; method: string; reference?: string; clientRef: string }) => req<Doc>('POST', `/documents/${id}/refunds`, b),
   voidDoc: (id: string) => req<Doc>('POST', `/documents/${id}/void`),

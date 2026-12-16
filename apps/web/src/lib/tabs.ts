@@ -1,5 +1,5 @@
 import type { Module, Role } from '@limepos/shared';
-export type Tab = 'counter' | 'documents' | 'jobs' | 'purchasing' | 'settings' | 'kitchen' | 'products' | 'customers' | 'staff' | 'dashboard';
+export type Tab = 'counter' | 'documents' | 'jobs' | 'purchasing' | 'accounting' | 'settings' | 'kitchen' | 'products' | 'customers' | 'staff' | 'dashboard';
 const ALL: Role[] = ['owner', 'manager', 'attendant', 'kitchen'];
 const DEFS: { id: Tab; label: string; roles: Role[]; module: Module }[] = [
   { id: 'counter', label: 'Sell', roles: ['owner', 'manager', 'attendant'], module: 'counter' },
@@ -10,6 +10,7 @@ const DEFS: { id: Tab; label: string; roles: Role[]; module: Module }[] = [
   { id: 'jobs', label: 'Deliveries & installs', roles: ['owner', 'manager', 'attendant'], module: 'jobs' },
   { id: 'purchasing', label: 'Purchasing', roles: ['owner', 'manager'], module: 'purchasing' },
   { id: 'staff', label: 'Staff', roles: ['owner', 'manager'], module: 'staff' },
+  { id: 'accounting', label: 'Accounting', roles: ['owner', 'manager'], module: 'accounting' },
   { id: 'dashboard', label: 'Dashboard', roles: ['owner', 'manager'], module: 'dashboard' },
   { id: 'settings', label: 'Settings', roles: ['owner'], module: 'settings' },
 ];
