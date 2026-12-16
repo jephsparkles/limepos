@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { Role, Session } from '@limepos/shared';
 import { can } from '@limepos/shared';
-import { mockSession, setToken, sync } from './lib/api';
+import { signOut, onAuthStateChanged } from 'firebase/auth';
+import { mockSession, setToken, setTokenProvider, sync } from './lib/api';
+import { auth, firebaseEnabled } from './lib/firebase';
+import { defaultTab, sessionFromClaims } from './lib/session';
+import { Login } from './screens/Login';
 import { pending, rejectedList, dismissRejected, type Rejected } from './lib/outbox';
 import { describeError } from './lib/errors';
 import { cachedName } from './lib/catalogue';
@@ -36,17 +40,35 @@ export function App() {
   const refresh = () => { setQueued(pending()); setRejected(rejectedList()); };
   const online = useOnline();
 
-  const signIn = (s: Session) => { setToken(mockSession(s)); setMe(s); };   // token must exist before the first screen fetches
+  const [authReady, setAuthReady] = useState(!firebaseEnabled);
+  const [noAccess, setNoAccess] = useState<string | null>(null);
+  const signIn = (s: Session) => { setToken(mockSession(s)); setMe(s); };   // demo mode: token must exist before the first screen fetches
+  const logOut = () => { if (auth) signOut(auth); else setMe(null); };
+
+  // Firebase mode: role and business come from the account's custom claims (set by scripts/set-claims.mjs).
+  const [recheck, setRecheck] = useState(0);
+  useEffect(() => {
+    if (!auth) return;
+    return onAuthStateChanged(auth, async u => {
+      if (!u) { setMe(null); setNoAccess(null); setAuthReady(true); return; }
+      setTokenProvider(() => u.getIdToken());
+      const s = sessionFromClaims(u, (await u.getIdTokenResult(true)).claims);   // true = fetch fresh claims
+      if (s) { setMe(s); setNoAccess(null); setTab(defaultTab(s.role)); } else { setMe(null); setNoAccess(u.email ?? 'your account'); }
+      setAuthReady(true);
+    });
+  }, [recheck]);
   useEffect(() => {
     if (!me) return;
     const tick = async () => { if (navigator.onLine) await sync(); refresh(); };
     tick(); const t = setInterval(tick, 5000); return () => clearInterval(t);
   }, [me, online]);
 
+  if (!authReady) return <main style={{ padding: 20 }} role="status">Loading…</main>;
+  if (!me && firebaseEnabled) return <Login noAccess={noAccess} onRecheck={() => setRecheck(n => n + 1)} onSignOut={logOut} />;
   if (!me) return (
     <main style={{ maxWidth: 420, margin: '10vh auto', padding: 20 }}>
       <h1 className="display" style={{ fontSize: 28 }}>Lime POS</h1>
-      <p style={{ color: 'var(--muted)' }}>Demo sign-in for Sweet Mango Cafe. Production uses Firebase Auth.</p>
+      <p style={{ color: 'var(--muted)' }}>Demo sign-in for local development only. Set the VITE_FIREBASE_* values to use real accounts.</p>
       <div style={{ display: 'grid', gap: 10 }}>
         {DEMO.map(s => <button key={s.uid} className="btn ghost" onClick={() => { signIn(s); setTab(TABS.find(t => t.roles.includes(s.role))!.id === 'counter' ? 'counter' : s.role === 'kitchen' ? 'kitchen' : 'dashboard'); }}>{s.name} · {s.role}</button>)}
       </div>
@@ -60,7 +82,7 @@ export function App() {
         <nav aria-label="Main">{tabs.map(t => <button key={t.id} className="tab" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>{t.label}</button>)}</nav>
         <span style={{ flexGrow: 1 }} />
         <span style={{ fontSize: 13 }}>{me.name}</span>
-        <button className="tab" onClick={() => setMe(null)}>Sign out</button>
+        <button className="tab" onClick={logOut}>Sign out</button>
       </header>
       <div className={`banner ${online ? 'on' : 'off'}`} role="status">
         {online ? (queued ? `Syncing ${queued} saved item${queued > 1 ? 's' : ''}…` : 'Online') : `Offline. Sales are saved on this device${queued ? ` (${queued} waiting to sync)` : ''}.`}

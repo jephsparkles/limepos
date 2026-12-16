@@ -4,10 +4,12 @@ import { submitSale } from './sale';
 import { cachedName } from './catalogue';
 /** Dev: '/api' (proxied by Vite). Production: set VITE_API_URL=https://api.yourdomain.com at build time. */
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '/api').replace(/\/+$/, '');
-let token = '';
-export const setToken = (t: string) => { token = t; };
-const call = (method: string, path: string, body?: unknown) =>
-  fetch(BASE + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+/** Firebase hands out short-lived tokens, so each request asks for a fresh one (the SDK caches and refreshes it). */
+let getToken: () => Promise<string> = async () => '';
+export const setTokenProvider = (f: () => Promise<string>) => { getToken = f; };
+export const setToken = (t: string) => setTokenProvider(async () => t);   // demo mode only
+const call = async (method: string, path: string, body?: unknown) =>
+  fetch(BASE + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getToken()}` }, body: body === undefined ? undefined : JSON.stringify(body) });
 const json = async <T,>(r: Response): Promise<T> => { if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status, body: await r.json().catch(() => ({})) }); return r.json(); };
 const send = async (path: string, body: unknown): Promise<SendResult> => { const r = await call('POST', path, body); return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }; };
 
