@@ -1,4 +1,4 @@
-import type { Business, Customer, IssueFlag, Order, PaymentEntry, Product, StaffMember, StockMove } from '@limepos/shared';
+import type { Business, Customer, Doc, IssueFlag, Order, PaymentEntry, Product, StaffMember, StockMove } from '@limepos/shared';
 import type { Repo } from './types';
 export class MemoryRepo implements Repo {
   private products = new Map<string, Product>();
@@ -16,6 +16,10 @@ export class MemoryRepo implements Repo {
   async saveProducts(b: string, ps: Product[]) { for (const p of ps) await this.saveProduct(b, p); }
   async getBusiness(b: string) { const x = this.businesses.get(b); return x && structuredClone(x); }
   async saveBusiness(x: Business) { this.businesses.set(x.id, structuredClone(x)); }
+  private docs = new Map<string, Doc>();
+  async listDocuments(b: string) { return [...this.docs].filter(([k]) => k.startsWith(b + '/')).map(([, v]) => structuredClone(v)); }
+  async getDocument(b: string, id: string) { const x = this.docs.get(this.k(b, id)); return x && structuredClone(x); }
+  async saveDocument(b: string, d: Doc) { this.docs.set(this.k(b, d.id), structuredClone(d)); }
   async listCustomers(b: string) { return [...this.customers].filter(([k]) => k.startsWith(b + '/')).map(([, v]) => structuredClone(v)); }
   async getCustomer(b: string, id: string) { const x = this.customers.get(this.k(b, id)); return x && structuredClone(x); }
   async saveCustomer(b: string, c: Customer) { this.customers.set(this.k(b, c.id), structuredClone(c)); }

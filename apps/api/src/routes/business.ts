@@ -6,7 +6,8 @@ import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
 const typeEnum = z.enum(['restaurant', 'shop', 'showroom']);
-const putSchema = z.object({ name: z.string().trim().min(2).max(80), type: typeEnum, phone: z.string().max(30).optional(), address: z.string().max(300).optional() });
+const putSchema = z.object({ name: z.string().trim().min(2).max(80), type: typeEnum, phone: z.string().max(30).optional(), address: z.string().max(300).optional(), email: z.string().email().max(120).optional().or(z.literal('')), tin: z.string().max(40).optional(), paymentInfo: z.string().max(300).optional(),
+  taxes: z.array(z.object({ name: z.string().trim().min(1).max(30), rate: z.number().min(0).max(100) })).max(5).optional() });
 const signupSchema = z.object({ businessName: z.string().trim().min(2).max(80), type: typeEnum });
 const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'business';
 
@@ -19,7 +20,7 @@ export function registerBusiness(app: Express, { repo, now, auth, authAdmin, ide
   app.put('/business', auth, require_('business:write'), async (q, r) => {
     const s = q.session!; const p = putSchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
     const cur = await repo.getBusiness(s.businessId);
-    const b: Business = { ...p.data, id: s.businessId, createdAt: cur?.createdAt ?? now().toISOString(), ownerUid: cur?.ownerUid ?? s.uid };
+    const b: Business = { ...cur, ...p.data, email: p.data.email || undefined, id: s.businessId, createdAt: cur?.createdAt ?? now().toISOString(), ownerUid: cur?.ownerUid ?? s.uid };
     await repo.saveBusiness(b); r.json({ business: b, modules: modulesFor(b.type) });
   });
   // New customer of Lime POS: they already created their login; this creates the business and makes them its owner.

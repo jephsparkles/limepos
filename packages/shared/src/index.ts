@@ -6,3 +6,4 @@ export * from './area';
 export * from './csv';
 export * from './phone';
 export * from './productImport';
+export * from './documents';

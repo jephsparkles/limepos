@@ -17,8 +17,10 @@ import { Products } from './screens/Products';
 import { Customers } from './screens/Customers';
 import { Staff } from './screens/Staff';
 import { Setup } from './screens/Setup';
+import { Documents } from './screens/Documents';
+import { Settings } from './screens/Settings';
 
-const ICONS: Record<Tab, string> = { counter: '🛒', kitchen: '🍳', products: '📦', customers: '👥', staff: '🧑‍💼', dashboard: '📊' };
+const ICONS: Record<Tab, string> = { counter: '🛒', kitchen: '🍳', products: '📦', customers: '👥', documents: '🧾', settings: '⚙️', staff: '🧑‍💼', dashboard: '📊' };
 const BIZ_CACHE = 'limepos.business.v1';
 const readBiz = (id: string): BizInfo | null => { try { const b = JSON.parse(localStorage.getItem(BIZ_CACHE) ?? 'null') as BizInfo | null; return b?.business.id === id ? b : null; } catch { return null; } };
 
@@ -76,7 +78,8 @@ export function App() {
     return () => { live = false; };
   }, [me, bizTry]);
   const modules = biz && biz !== 'missing' ? biz.modules : modulesFor('shop');
-  useEffect(() => { if (me && biz && biz !== 'missing') setTab(defaultTab(me.role, biz.modules)); }, [me, biz]);
+  const bizId = biz && biz !== 'missing' ? biz.business.id : null;   // only reset the tab when a business first loads, not when its settings are saved
+  useEffect(() => { if (me && biz && biz !== 'missing') setTab(defaultTab(me.role, biz.modules)); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, bizId]);
   useEffect(() => {
     if (!me) return;
     const tick = async () => { if (navigator.onLine) await sync(); refresh(); };
@@ -141,6 +144,8 @@ export function App() {
       {tab === 'kitchen' && modules.includes('kitchen') && <Kitchen me={me} />}
       {tab === 'products' && <Products modules={modules} />}
       {tab === 'customers' && <Customers me={me} />}
+      {tab === 'documents' && <Documents me={me} biz={biz.business} />}
+      {tab === 'settings' && me.role === 'owner' && <Settings biz={biz.business} onSaved={b => { try { localStorage.setItem(BIZ_CACHE, JSON.stringify(b)); } catch { /* optional */ } setBiz(b); }} />}
       {tab === 'staff' && <Staff me={me} modules={modules} />}
       {tab === 'dashboard' && can(me.role, 'report:view') && <Dashboard />}
         </div>

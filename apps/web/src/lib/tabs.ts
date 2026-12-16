@@ -1,13 +1,15 @@
 import type { Module, Role } from '@limepos/shared';
-export type Tab = 'counter' | 'kitchen' | 'products' | 'customers' | 'staff' | 'dashboard';
+export type Tab = 'counter' | 'documents' | 'settings' | 'kitchen' | 'products' | 'customers' | 'staff' | 'dashboard';
 const ALL: Role[] = ['owner', 'manager', 'attendant', 'kitchen'];
 const DEFS: { id: Tab; label: string; roles: Role[]; module: Module }[] = [
   { id: 'counter', label: 'Sell', roles: ['owner', 'manager', 'attendant'], module: 'counter' },
   { id: 'kitchen', label: 'Kitchen', roles: ALL, module: 'kitchen' },
   { id: 'products', label: 'Products', roles: ['owner', 'manager'], module: 'products' },
   { id: 'customers', label: 'Customers', roles: ['owner', 'manager', 'attendant'], module: 'customers' },
+  { id: 'documents', label: 'Quotes & invoices', roles: ['owner', 'manager', 'attendant'], module: 'documents' },
   { id: 'staff', label: 'Staff', roles: ['owner', 'manager'], module: 'staff' },
   { id: 'dashboard', label: 'Dashboard', roles: ['owner', 'manager'], module: 'dashboard' },
+  { id: 'settings', label: 'Settings', roles: ['owner'], module: 'settings' },
 ];
 /** Tabs a person sees: their role allows it AND their business type includes the module (a showroom never sees Kitchen). */
 export const tabsFor = (role: Role, modules: Module[]) => DEFS.filter(t => t.roles.includes(role) && modules.includes(t.module));

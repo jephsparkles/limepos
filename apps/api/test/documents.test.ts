@@ -1,0 +1,76 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../src/app';
+import { MemoryRepo } from '../src/repo/memory';
+import { devVerifier } from '../src/auth';
+
+const T = (uid: string, role: string) => `Bearer dev:${uid}:${uid}:${role}:tiles`;
+const owner = T('o1', 'owner'), att = T('a1', 'attendant'), kit = T('k1', 'kitchen');
+let app: ReturnType<typeof createApp>; let tile: any; let cust: any;
+const call = (m: 'get' | 'post' | 'put', path: string, who: string, body?: object) => { const r = request(app)[m](path).set('Authorization', who); return body ? r.send(body) : r; };
+
+beforeEach(async () => {
+  app = createApp(new MemoryRepo(), devVerifier);
+  await call('put', '/business', owner, { name: 'Tile Hub', type: 'showroom', taxes: [{ name: 'VAT', rate: 15 }], tin: 'C0012345678' });
+  tile = (await call('post', '/products', owner, { name: 'Marble Tile', category: 'Tiles', unit: 'box', m2PerBox: 1.44, price: 185, stock: 10, warehouseStock: 50 })).body;
+  cust = (await call('post', '/customers', owner, { name: 'Accra Builders', phone: '0245550101' })).body;
+});
+const quote = (lines = [{ productId: tile.id, qty: 4 }]) => call('post', '/documents', att, { kind: 'quote', customerId: cust.id, lines });
+
+describe('quotes', () => {
+  it('prices from the catalogue, adds the business taxes, numbers sequentially, and leaves stock alone', async () => {
+    const q = await quote(); expect(q.status).toBe(201);
+    expect(q.body).toMatchObject({ number: 'QTE-0001', status: 'open', subtotal: 740, total: 851, balance: 851, customerName: 'Accra Builders' }); expect(q.body.taxes).toEqual([{ name: 'VAT', rate: 15, amount: 111 }]);
+    expect((await quote()).body.number).toBe('QTE-0002');
+    expect((await call('get', '/products', owner)).body[0].stock).toBe(10);
+  });
+  it('allows free-text lines such as delivery or installation', async () => {
+    const q = await quote([{ productId: tile.id, qty: 1 }, { description: 'Installation', qty: 1, unitPrice: 300 } as any]); expect(q.body.subtotal).toBe(485);
+    expect((await quote([{ description: 'Mystery', qty: 1 } as any])).body.error).toBe('line_needs_price_and_description');
+  });
+  it('rejects unknown customers and products; kitchen staff cannot create', async () => {
+    expect((await call('post', '/documents', att, { kind: 'quote', customerId: 'nope', lines: [{ productId: tile.id, qty: 1 }] })).body.error).toBe('customer_not_found');
+    expect((await quote([{ productId: 'nope', qty: 1 }])).body.error).toBe('unknown_product');
+    expect((await call('post', '/documents', kit, { kind: 'quote', customerId: cust.id, lines: [{ productId: tile.id, qty: 1 }] })).status).toBe(403);
+  });
+});
+
+describe('invoices, deposits and balances', () => {
+  it('converting a quote makes an invoice at the quoted price, takes stock, and closes the quote', async () => {
+    const q = (await quote()).body;
+    const inv = await call('post', `/documents/${q.id}/convert`, att); expect(inv.status).toBe(201); expect(inv.body).toMatchObject({ number: 'INV-0001', kind: 'invoice', status: 'unpaid', total: 851, quoteId: q.id });
+    expect((await call('get', `/documents/${q.id}`, att)).body).toMatchObject({ status: 'accepted', invoiceId: inv.body.id });
+    expect((await call('get', '/products', owner)).body[0].stock).toBe(6);
+    expect((await call('post', `/documents/${q.id}/convert`, att)).body.error).toBe('not_convertible');
+  });
+  it('refuses to invoice more than the showroom holds', async () => {
+    const r = await call('post', '/documents', att, { kind: 'invoice', customerId: cust.id, lines: [{ productId: tile.id, qty: 11 }] }); expect(r.status).toBe(409); expect(r.body).toMatchObject({ error: 'insufficient_stock', stock: 10 });
+  });
+  it('deposit then balance: status moves unpaid → part_paid → paid; overpayment and extra payments refused', async () => {
+    const inv = (await call('post', `/documents/${(await quote()).body.id}/convert`, att)).body;
+    const d = await call('post', `/documents/${inv.id}/payments`, att, { amount: 400, method: 'cash' }); expect(d.body).toMatchObject({ status: 'part_paid', paid: 400, balance: 451 });
+    expect((await call('post', `/documents/${inv.id}/payments`, att, { amount: 500, method: 'cash' })).body).toMatchObject({ error: 'overpayment', due: 451 });
+    expect((await call('post', `/documents/${inv.id}/payments`, att, { amount: 451, method: 'momo' })).body.error).toBe('reference_required');
+    const f = await call('post', `/documents/${inv.id}/payments`, att, { amount: 451, method: 'momo', reference: 'MP123456' }); expect(f.body).toMatchObject({ status: 'paid', balance: 0 }); expect(f.body.payments).toHaveLength(2);
+    expect((await call('post', `/documents/${inv.id}/payments`, att, { amount: 1, method: 'cash' })).body.error).toBe('not_payable');
+  });
+  it('a retried payment with the same clientRef is not counted twice', async () => {
+    const inv = (await call('post', '/documents', att, { kind: 'invoice', customerId: cust.id, lines: [{ productId: tile.id, qty: 1 }] })).body;
+    const pay = { clientRef: 'pay-12345678', amount: 100, method: 'cash' };
+    await call('post', `/documents/${inv.id}/payments`, att, pay); await call('post', `/documents/${inv.id}/payments`, att, pay);
+    expect((await call('get', `/documents/${inv.id}`, att)).body.paid).toBe(100);
+  });
+  it('voiding an unpaid invoice returns stock; paid invoices cannot be voided; attendants cannot void', async () => {
+    const inv = (await call('post', '/documents', att, { kind: 'invoice', customerId: cust.id, lines: [{ productId: tile.id, qty: 3 }] })).body;
+    expect((await call('post', `/documents/${inv.id}/void`, att)).status).toBe(403);
+    expect((await call('post', `/documents/${inv.id}/void`, owner)).body.status).toBe('void'); expect((await call('get', '/products', owner)).body[0].stock).toBe(10);
+    const inv2 = (await call('post', '/documents', att, { kind: 'invoice', customerId: cust.id, lines: [{ productId: tile.id, qty: 1 }] })).body;
+    await call('post', `/documents/${inv2.id}/payments`, att, { amount: 10, method: 'cash' });
+    expect((await call('post', `/documents/${inv2.id}/void`, owner)).body.error).toBe('has_payments');
+  });
+  it('lists filter by kind and status; businesses cannot see each other', async () => {
+    await quote(); await call('post', '/documents', att, { kind: 'invoice', customerId: cust.id, lines: [{ productId: tile.id, qty: 1 }] });
+    expect((await call('get', '/documents?kind=invoice', att)).body).toHaveLength(1); expect((await call('get', '/documents?status=open', att)).body).toHaveLength(1);
+    expect((await call('get', '/documents', 'Bearer dev:z:z:owner:other')).body).toHaveLength(0);
+  });
+});

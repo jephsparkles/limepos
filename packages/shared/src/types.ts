@@ -20,7 +20,8 @@ export interface Product {
   warehouseStock?: number;  // second location; moved to the showroom with a transfer
   lowStockAt: number; available: boolean;
 }
-export interface Business { id: string; name: string; type: BusinessType; phone?: string; address?: string; createdAt: string; ownerUid?: string }
+export interface TaxRate { name: string; rate: number }   // rate in percent, e.g. 15
+export interface Business { id: string; name: string; type: BusinessType; phone?: string; address?: string; email?: string; tin?: string; paymentInfo?: string; taxes?: TaxRate[]; createdAt: string; ownerUid?: string }
 export interface Customer { id: string; name: string; kind: CustomerKind; phone?: string; email?: string; address?: string; notes?: string; createdAt: string; createdBy: string }
 export interface StaffMember { uid: string; name: string; email: string; role: Role; disabled: boolean; createdAt: string }
 /** Append-only record of stock changes that are not sales. */

@@ -1,5 +1,5 @@
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
-import type { Business, Customer, IssueFlag, Order, PaymentEntry, Product, StaffMember, StockMove } from '@limepos/shared';
+import type { Business, Customer, Doc, IssueFlag, Order, PaymentEntry, Product, StaffMember, StockMove } from '@limepos/shared';
 import type { Repo } from './types';
 /** Multi-tenant layout: /businesses/{id}/{collection}/{docId}. Payments use create() so they can never be overwritten. */
 export class FirestoreRepo implements Repo {
@@ -14,6 +14,9 @@ export class FirestoreRepo implements Repo {
   }
   async getBusiness(b: string) { const d = await this.db.collection('businesses').doc(b).get(); return d.exists ? (d.data() as Business) : undefined; }
   async saveBusiness(x: Business) { await this.db.collection('businesses').doc(x.id).set(x); }
+  async listDocuments(b: string) { return (await this.col(b, 'documents').get()).docs.map(d => d.data() as Doc); }
+  async getDocument(b: string, id: string) { const d = await this.col(b, 'documents').doc(id).get(); return d.exists ? (d.data() as Doc) : undefined; }
+  async saveDocument(b: string, d: Doc) { await this.col(b, 'documents').doc(d.id).set(d); }
   async listCustomers(b: string) { return (await this.col(b, 'customers').get()).docs.map(d => d.data() as Customer); }
   async getCustomer(b: string, id: string) { const d = await this.col(b, 'customers').doc(id).get(); return d.exists ? (d.data() as Customer) : undefined; }
   async saveCustomer(b: string, c: Customer) { await this.col(b, 'customers').doc(c.id).set(c); }

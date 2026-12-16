@@ -1,4 +1,4 @@
-import type { Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
+import type { Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
 import { flush, type Job, type SendResult } from './outbox';
 import { submitSale } from './sale';
 import { cachedName } from './catalogue';
@@ -20,6 +20,13 @@ export type ImportSummary = Pick<ImportPlan, 'errors' | 'warnings'> & { creates:
 
 export const api = {
   business: () => req<BizInfo>('GET', '/business'),
+  saveBusiness: (b: Partial<Business> & { name: string; type: string }) => req<BizInfo>('PUT', '/business', b),
+  docs: (q = '') => req<(Omit<Doc, 'payments'> & { paymentCount: number })[]>('GET', `/documents${q}`),
+  doc: (id: string) => req<Doc>('GET', `/documents/${id}`),
+  createDoc: (b: { kind: DocKind; customerId: string; lines: { productId?: string; description?: string; qty: number; unitPrice?: number }[]; notes?: string; dueAt?: string; validUntil?: string }) => req<Doc>('POST', '/documents', b),
+  convertDoc: (id: string) => req<Doc>('POST', `/documents/${id}/convert`),
+  payDoc: (id: string, b: { amount: number; method: string; reference?: string; clientRef: string }) => req<Doc>('POST', `/documents/${id}/payments`, b),
+  voidDoc: (id: string) => req<Doc>('POST', `/documents/${id}/void`),
   putBusiness: (b: { name: string; type: string; phone?: string; address?: string }) => req<BizInfo>('PUT', '/business', b),
   signup: (b: { businessName: string; type: string }) => req<{ businessId: string }>('POST', '/signup', b),
   addProduct: (p: ProductInput) => req<Product>('POST', '/products', p),

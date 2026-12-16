@@ -18,6 +18,14 @@ export function describeError(status: number, body: any, nameOf: (id: string) =>
     import_has_errors: 'The file still has errors. Fix them and upload again.',
     bad_phone: 'Enter a phone number like 024 555 0142.',
     already_has_business: 'This account already belongs to a business.',
+    unknown_product: 'One of the products no longer exists. Remove that line.',
+    line_needs_price_and_description: 'Every line needs a description and a price.',
+    not_convertible: 'Only an open quote can be turned into an invoice.',
+    not_payable: 'This invoice cannot take payments (it is paid in full or cancelled).',
+    reference_required: 'Enter the MoMo transaction ID or card approval code (at least 4 characters).',
+    has_payments: 'This invoice already has payments, so it cannot be cancelled.',
+    already_invoiced: 'This quote has already been turned into an invoice.',
+    bad_date: 'Dates must look like 2026-12-31.',
     business_not_set_up: 'This business has not been set up yet.',
   };
   if (code && named[code]) return named[code];
