@@ -147,7 +147,7 @@ export function App() {
           </ul>
         </section>
       )}
-      {tab === 'counter' && can(me.role, 'order:create') && <Counter me={me} modules={modules} onChange={refresh} />}
+      {tab === 'counter' && can(me.role, 'order:create') && <Counter me={me} modules={modules} business={biz.business} onChange={refresh} />}
       {tab === 'kitchen' && modules.includes('kitchen') && <Kitchen me={me} />}
       {tab === 'products' && <Products modules={modules} />}
       {tab === 'customers' && <Customers me={me} />}

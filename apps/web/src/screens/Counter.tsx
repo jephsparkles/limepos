@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { orderTotal, changeDue, fmtGHS, type Customer, type Module, type PaymentMethod, type Product, type Session } from '@limepos/shared';
+import { orderTotal, changeDue, fmtGHS, type Business, type Customer, type Module, type PaymentMethod, type Product, type Session } from '@limepos/shared';
 import { api, sendSale } from '../lib/api';
 import { newRef } from '../lib/outbox';
 import { readCatalogue, writeCatalogue, variantOf } from '../lib/catalogue';
+import { printReceipt, receiptWhatsappLink, type Receipt } from '../lib/receipt';
 import { blockReason, normalizePhone, parseAmount, quickCash } from '../lib/checkout';
 
 interface Line { productId: string; qty: number }
@@ -10,7 +11,7 @@ type Mode = 'counter' | 'table';
 const TABLES = Array.from({ length: 12 }, (_, i) => `T${i + 1}`);   // TODO: load from business settings when the tables API exists
 const METHODS: { id: PaymentMethod; label: string }[] = [{ id: 'cash', label: 'Cash' }, { id: 'momo', label: 'MoMo' }, { id: 'card', label: 'Card' }];
 
-export function Counter({ me, modules, onChange }: { me: Session; modules: Module[]; onChange: () => void }) {
+export function Counter({ me, modules, business, onChange }: { me: Session; modules: Module[]; business: Business; onChange: () => void }) {
   const tablesOn = modules.includes('tables');   // restaurants only
   const [products, setProducts] = useState<Product[]>(readCatalogue);
   const [load, setLoad] = useState<'loading' | 'ok' | 'failed'>('loading');
@@ -21,7 +22,7 @@ export function Counter({ me, modules, onChange }: { me: Session; modules: Modul
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [phone, setPhone] = useState(''); const [phoneTouched, setPhoneTouched] = useState(false);
   const [notice, setNotice] = useState(''); const [undo, setUndo] = useState<Line[] | null>(null);
-  const [error, setError] = useState(''); const [done, setDone] = useState<{ text: string; change?: number; queued: boolean } | null>(null);
+  const [error, setError] = useState(''); const [done, setDone] = useState<{ text: string; change?: number; queued: boolean; receipt?: Receipt } | null>(null);
   const [busy, setBusy] = useState(false); const [cartOpen, setCartOpen] = useState(false);
   const busyRef = useRef(false);
   const attempt = useRef<{ id: string; orderRef: string; payRef: string } | null>(null);   // stable ids so a retry can never double-create
@@ -68,7 +69,8 @@ export function Counter({ me, modules, onChange }: { me: Session; modules: Modul
       const r = await sendSale(order, payment, id => byId.get(id)?.name ?? 'an item');
       if (r.kind === 'rejected') { setError(r.step === 'payment' ? `The order was saved but the payment was refused: ${r.message}` : r.message); return; }
       const change = mode === 'counter' && method === 'cash' ? changeDue(total, rec!) : undefined;
-      setDone({ text: mode === 'table' ? `Sent to the kitchen and bar for ${table}.` : 'Sale complete.', change, queued: r.kind === 'queued' });
+      const receipt: Receipt = { number: a.id.slice(0, 8).toUpperCase(), at: new Date().toISOString(), lines: live.map(l => { const p = byId.get(l.productId)!; return { name: p.name, detail: variantOf(p) || undefined, qty: l.qty, unitPrice: p.price }; }), total, method, received: method === 'cash' ? rec! : total, change, reference: method === 'cash' ? undefined : reference.trim() || undefined, attendant: me.name, customerName: customer?.name, customerPhone: customer?.phone ?? (phoneRes.ok ? phoneRes.value : undefined), table: mode === 'table' ? table : undefined };
+      setDone({ text: mode === 'table' ? `Sent to the kitchen and bar for ${table}.` : 'Sale complete.', change, queued: r.kind === 'queued', receipt: mode === 'table' ? undefined : receipt });
       attempt.current = null; setLines([]); setReceivedText(''); setReference(''); setTable(''); setPhone(''); setPhoneTouched(false); setCustomer(null); setCartOpen(false); onChange();
       refresh();
     } finally { busyRef.current = false; setBusy(false); }
@@ -115,6 +117,11 @@ export function Counter({ me, modules, onChange }: { me: Session; modules: Modul
               <b>{done.text}</b>
               {done.change !== undefined && <div>Give change <span className="mono big">{fmtGHS(done.change)}</span></div>}
               {done.queued && <div>Saved on this device. It will send when you're back online.</div>}
+              {done.receipt && <div className="quick" style={{ margin: '8px 0' }}>
+                <button className="btn ghost small" onClick={() => { if (!printReceipt(done.receipt!, business)) setNotice('Allow pop-ups for this site to print the receipt.'); }}>🖨️ Print receipt</button>
+                <a className="btn ghost small" href={receiptWhatsappLink(done.receipt, business)} target="_blank" rel="noreferrer">💬 WhatsApp receipt</a>
+              </div>}
+              {done.receipt && !done.receipt.customerPhone && <div className="hint">No customer number was entered. WhatsApp will ask who to send it to.</div>}
               <button className="btn small" onClick={() => setDone(null)}>Start next sale</button>
             </div>
           )}

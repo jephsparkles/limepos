@@ -70,8 +70,9 @@ export function createApp(repo: Repo, verifier: Verifier, opts: AppOptions = {})
       items, total: orderTotal(items), status: p.data.kind === 'table' ? 'new' : 'served', attendantId: s.uid, attendantName: s.name,
       createdAt: t, sentAt: p.data.kind === 'table' ? t : undefined, modifications: 0, clientRef: p.data.clientRef,
     };
+    await repo.saveOrder(s.businessId, order);               // order first: if stock saving fails, a retry finds this order instead of selling twice
     for (const pr of touched) await repo.saveProduct(s.businessId, pr);
-    await repo.saveOrder(s.businessId, order); r.status(201).json(order);
+    r.status(201).json(order);
   });
   app.get('/orders', auth, async (q, r) => {
     const all = await repo.listOrders(q.session!.businessId);

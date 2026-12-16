@@ -4,7 +4,11 @@ import type { Repo } from './types';
 /** Multi-tenant layout: /businesses/{id}/{collection}/{docId}. Payments use create() so they can never be overwritten. */
 export class FirestoreRepo implements Repo {
   private db: Firestore;
-  constructor(db: Firestore = getFirestore()) { this.db = db; }
+  constructor(db: Firestore = getFirestore()) {
+    this.db = db;
+    // Optional fields (table, note, reference...) are left undefined; without this Firestore throws on them and the sale fails half-way.
+    try { db.settings({ ignoreUndefinedProperties: true }); } catch { /* already configured */ }
+  }
   private col = (b: string, name: string) => this.db.collection('businesses').doc(b).collection(name);
   async listProducts(b: string) { return (await this.col(b, 'products').get()).docs.map(d => d.data() as Product); }
   async getProduct(b: string, id: string) { const d = await this.col(b, 'products').doc(id).get(); return d.exists ? (d.data() as Product) : undefined; }

@@ -166,3 +166,4 @@ tbody tr:hover{background:var(--hover)}
   .kpis{grid-template-columns:repeat(2,1fr);gap:10px}.kpi .k-val{font-size:18px}.kpi .k-label{font-size:12px}.kpi .k-ico{width:28px;height:28px;font-size:14px}
   .page{padding:14px}.dash-head h1{font-size:23px}.menu{position:fixed;left:10px;right:10px;top:64px;width:auto}
 }
+.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
