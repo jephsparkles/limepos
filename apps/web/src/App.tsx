@@ -18,6 +18,7 @@ import { Customers } from './screens/Customers';
 import { Staff } from './screens/Staff';
 import { Setup } from './screens/Setup';
 
+const ICONS: Record<Tab, string> = { counter: '🛒', kitchen: '🍳', products: '📦', customers: '👥', staff: '🧑‍💼', dashboard: '📊' };
 const BIZ_CACHE = 'limepos.business.v1';
 const readBiz = (id: string): BizInfo | null => { try { const b = JSON.parse(localStorage.getItem(BIZ_CACHE) ?? 'null') as BizInfo | null; return b?.business.id === id ? b : null; } catch { return null; } };
 
@@ -39,6 +40,8 @@ function useOnline() {
 export function App() {
   const [me, setMe] = useState<Session | null>(null);
   const [tab, setTab] = useState<Tab>('counter');
+  const [menuOpen, setMenuOpen] = useState(() => { try { const v = localStorage.getItem('limepos.menu'); return v ? v === '1' : !matchMedia('(max-width:720px)').matches; } catch { return true; } });
+  const toggleMenu = () => setMenuOpen(o => { try { localStorage.setItem('limepos.menu', o ? '0' : '1'); } catch { /* optional */ } return !o; });
   const [biz, setBiz] = useState<BizInfo | 'missing' | null>(null); const [bizErr, setBizErr] = useState('');
   const [queued, setQueued] = useState(pending());
   const [rejected, setRejected] = useState<Rejected[]>(rejectedList());
@@ -106,14 +109,20 @@ export function App() {
     </main>);
   const tabs = tabsFor(me.role, modules);
   return (
-    <>
+    <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
       <header className="bar">
-        <span className="display" style={{ fontSize: 18, color: 'var(--lime)' }}>LIME <span style={{ color: '#fff' }}>POS</span></span><span style={{ fontSize: 13, color: '#D7DEC2' }}>{biz.business.name}</span>
-        <nav aria-label="Main">{tabs.map(t => <button key={t.id} className="tab" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>{t.label}</button>)}</nav>
+        <button className="tab menu-btn" aria-label={menuOpen ? 'Hide menu' : 'Show menu'} aria-expanded={menuOpen} aria-controls="sidenav" onClick={toggleMenu}>{menuOpen ? '✕' : '☰'} <span>Menu</span></button>
+        <span className="display" style={{ fontSize: 18, color: 'var(--lime)' }}>LIME <span style={{ color: '#fff' }}>POS</span></span><span className="bizname">{biz.business.name}</span>
         <span style={{ flexGrow: 1 }} />
         <span style={{ fontSize: 13 }}>{me.name}</span>
         <button className="tab" onClick={logOut}>Sign out</button>
       </header>
+      <div className="body">
+        <nav id="sidenav" className="sidenav" aria-label="Main" hidden={!menuOpen}>
+          {tabs.map(t => <button key={t.id} className="navitem" aria-current={tab === t.id ? 'page' : undefined} onClick={() => { setTab(t.id); if (matchMedia('(max-width:720px)').matches) setMenuOpen(false); }}><span aria-hidden="true" className="ico">{ICONS[t.id]}</span>{t.label}</button>)}
+        </nav>
+        {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+        <div className="content">
       <div className={`banner ${online ? 'on' : 'off'}`} role="status">
         {online ? (queued ? `Syncing ${queued} saved item${queued > 1 ? 's' : ''}…` : 'Online') : `Offline. Sales are saved on this device${queued ? ` (${queued} waiting to sync)` : ''}.`}
       </div>
@@ -134,6 +143,8 @@ export function App() {
       {tab === 'customers' && <Customers me={me} />}
       {tab === 'staff' && <Staff me={me} modules={modules} />}
       {tab === 'dashboard' && can(me.role, 'report:view') && <Dashboard />}
-    </>
+        </div>
+      </div>
+    </div>
   );
 }
