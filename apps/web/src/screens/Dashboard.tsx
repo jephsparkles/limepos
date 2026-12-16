@@ -1,104 +1,124 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { fmtGHS, type Module, type Order, type Overview, type Session } from '@limepos/shared';
-import { api, type AttendantRow } from '../lib/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fmtGHS, periodFor, type DocKind, type Financials, type Module, type Order, type Overview, type Product, type Session, type StaffMember } from '@limepos/shared';
+import type { Job } from '@limepos/shared';
+import { api } from '../lib/api';
 import { errText } from '../lib/errors';
+import { buildAlerts } from '../lib/alerts';
+import { GROUPS, navFor } from '../lib/nav';
 import type { Tab } from '../lib/tabs';
+import { SalesChart } from '../components/SalesChart';
+import { Icon } from '../components/Icon';
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
-const dayName = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' });
-const dayLong = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
-const short = (n: number) => n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(Math.round(n));
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const ago = (iso: string) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`; };
+type DocRow = { id: string; kind: DocKind; number: string; customerName: string; total: number; issuedAt: string };
+const MODULE_TONE: Record<string, string> = { sales: 'g', procurement: 'o', inventory: 'b', finance: 'g', hr: 'p', projects: 'g', facilities: 'b', reports: 'p' };
 
 export function Dashboard({ me, modules, go }: { me: Session; modules: Module[]; go: (t: Tab) => void }) {
-  const [o, setO] = useState<Overview | null>(null); const [rows, setRows] = useState<AttendantRow[]>([]); const [delays, setDelays] = useState<Order[]>([]); const [err, setErr] = useState(''); const [at, setAt] = useState<Date | null>(null);
-  const tables = modules.includes('tables'); const docs = modules.includes('documents'); const jobs = modules.includes('jobs');
-  const load = useCallback(() => Promise.all([api.overview(), api.attendantReport(), tables ? api.delays() : Promise.resolve([] as Order[])]).then(([a, b, c]) => { setO(a); setRows(b); setDelays(c); setErr(''); setAt(new Date()); }).catch(e => setErr(errText(e))), [tables]);
-  useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, [load]);
-  const flag = (r: AttendantRow) => r.issueRate >= 0.1 ? 'Issues high' : r.editsPerOrder >= 2 ? 'Edits high' : 'On track';
+  const [o, setO] = useState<Overview | null>(null); const [fin, setFin] = useState<Financials | null>(null); const [prods, setProds] = useState<Product[] | null>(null);
+  const [staff, setStaff] = useState<StaffMember[] | null>(null); const [jobs, setJobs] = useState<Job[] | null>(null); const [orders, setOrders] = useState<Order[]>([]); const [docs, setDocs] = useState<DocRow[]>([]); const [delayed, setDelayed] = useState(0);
+  const [err, setErr] = useState(''); const [at, setAt] = useState<Date | null>(null);
+  const has = (m: Module) => modules.includes(m); const tables = has('tables'); const docsOn = has('documents'); const jobsOn = has('jobs');
+  const load = useCallback(async () => {
+    const range = periodFor('this_month', todayIso());
+    const [a, f, p, s, j, od, d, dl] = await Promise.allSettled([api.overview(), has('accounting') ? api.financial(range.from, range.to) : Promise.reject(), has('products') ? api.products() : Promise.reject(), has('staff') ? api.staff() : Promise.reject(), jobsOn ? api.jobs() : Promise.reject(), api.orders(), docsOn ? api.docs() : Promise.reject(), tables ? api.delays() : Promise.reject()]);
+    if (a.status === 'fulfilled') { setO(a.value); setErr(''); } else setErr(errText(a.reason));
+    if (f.status === 'fulfilled') setFin(f.value); if (p.status === 'fulfilled') setProds(p.value); if (s.status === 'fulfilled') setStaff(s.value); if (j.status === 'fulfilled') setJobs(j.value);
+    if (od.status === 'fulfilled') setOrders(od.value); if (d.status === 'fulfilled') setDocs(d.value as DocRow[]); if (dl.status === 'fulfilled') setDelayed(dl.value.length);
+    setAt(new Date());
+  }, [modules]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
+
+  const alerts = o ? buildAlerts(o, { docs: docsOn, jobs: jobsOn, products: has('products') }, delayed) : [];
+  const delta = o && o.yesterdaySales > 0 ? Math.round((o.today.sales - o.yesterdaySales) / o.yesterdaySales * 100) : null;
+  const stock = useMemo(() => { if (!prods) return null; const t = prods.filter(p => p.trackStock && p.available); const out = t.filter(p => p.stock <= 0).length, low = t.filter(p => p.stock > 0 && p.stock <= p.lowStockAt).length; return { total: t.length, out, low, ok: t.length - out - low }; }, [prods]);
+  const activity = useMemo(() => {
+    const rows = [...orders.map(x => ({ key: 'o' + x.id, at: x.createdAt, icon: '🛒', text: `${x.kind === 'table' ? `Table order ${x.table ?? ''}` : 'Sale'} ${fmtGHS(x.total)} by ${x.attendantName}` })), ...docs.map(x => ({ key: 'd' + x.id, at: x.issuedAt, icon: '🧾', text: `${x.kind === 'quote' ? 'Quote' : 'Invoice'} ${x.number} for ${x.customerName} · ${fmtGHS(x.total)}` }))];
+    return rows.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
+  }, [orders, docs]);
+  const j = useMemo(() => { if (!jobs) return null; const month = todayIso().slice(0, 7); return { sched: jobs.filter(x => x.status === 'scheduled').length, going: jobs.filter(x => x.status === 'in_progress').length, done: jobs.filter(x => x.status === 'done' && (x.completedAt ?? '').startsWith(month)).length, upcoming: jobs.filter(x => (x.status === 'scheduled' || x.status === 'in_progress') && x.scheduledFor >= todayIso()).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor)).slice(0, 4) }; }, [jobs]);
+  const modTiles = navFor(me.role, modules).filter(g => !['dashboard', 'settings', 'help'].includes(g.id));
+  const pct = (n: number, t: number) => (t ? Math.round(n / t * 100) : 0);
   const first = me.name.split(' ')[0];
 
-  const delta = o && o.yesterdaySales > 0 ? Math.round((o.today.sales - o.yesterdaySales) / o.yesterdaySales * 100) : null;
-  const todos: { key: string; tone: '' | 'warn' | 'bad'; icon: string; title: string; sub: string; to: Tab }[] = [];
-  if (o) {
-    for (const p of o.lowStock.slice(0, 4)) todos.push({ key: p.id, tone: p.stock <= 0 ? 'bad' : 'warn', icon: '📦', title: `${p.name}${p.variant ? ' · ' + p.variant : ''}`, sub: p.stock <= 0 ? 'Sold out' : `${p.stock} left (warn at ${p.lowStockAt})`, to: 'products' });
-    if (docs && o.receivables.overdueCount > 0) todos.push({ key: 'od', tone: 'bad', icon: '🧾', title: `${o.receivables.overdueCount} overdue invoice${o.receivables.overdueCount > 1 ? 's' : ''}`, sub: `${fmtGHS(o.receivables.overdueAmount)} past due`, to: 'documents' });
-    if (jobs && o.jobs.late > 0) todos.push({ key: 'lj', tone: 'bad', icon: '🚚', title: `${o.jobs.late} job${o.jobs.late > 1 ? 's' : ''} past the scheduled date`, sub: 'Not started yet', to: 'jobs' });
-    if (tables && delays.length > 0) todos.push({ key: 'dl', tone: 'bad', icon: '⏱️', title: `${delays.length} delayed table order${delays.length > 1 ? 's' : ''}`, sub: 'Over the 30 minute limit', to: 'kitchen' });
-  }
-
   return (
-    <div className="page">
+    <div className="page dash">
       <div className="dash-head">
         <div><h1 className="display">{greeting()}, {first}</h1><span className="hint">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span></div>
         <span className="hint" role="status">{at ? `Updated ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Loading…'} · <button className="linkbtn" style={{ minHeight: 0 }} onClick={load}>Refresh</button></span>
       </div>
       {err && <div className="msg err" role="alert">{err} <button className="pill" onClick={load}>Try again</button></div>}
-      <div className="quick" aria-label="Quick actions">
-        <button className="btn small" onClick={() => go('counter')}>🛒 New sale</button>
-        {docs && <button className="btn ghost small" onClick={() => go('documents')}>🧾 Quote or invoice</button>}
-        {modules.includes('products') && <button className="btn ghost small" onClick={() => go('products')}>📦 Products</button>}
-        {modules.includes('customers') && <button className="btn ghost small" onClick={() => go('customers')}>👥 Customers</button>}
+
+      <section className="kpis4" aria-label="Key figures">
+        <Tile tone="g" icon="chart" label="Sales this month" value={o ? fmtGHS(o.monthSales) : '…'} sub={o ? `${fmtGHS(o.today.sales)} today` : ''} />
+        <Tile tone="g2" icon="cart" label="Today's sales" value={o ? String(o.today.orders + o.today.invoices) : '…'} sub={o ? (delta === null ? 'No sales yesterday' : `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}% vs yesterday`) : ''} />
+        {docsOn ? <Tile tone="b" icon="doc" label="Customers owe you" value={o ? fmtGHS(o.receivables.total) : '…'} sub={o ? (o.receivables.overdueCount ? `${o.receivables.overdueCount} overdue` : 'Nothing overdue') : ''} onClick={() => go('documents')} />
+          : <Tile tone="b" icon="cook" label="Open table orders" value={o ? String(o.openTableOrders) : '…'} sub={delayed ? `${delayed} delayed` : 'All on time'} onClick={() => go('kitchen')} />}
+        <Tile tone="o" icon="help" label="Needs attention" value={o ? String(alerts.length) : '…'} sub={alerts.length ? 'See the list below' : 'All clear'} />
+      </section>
+
+      <div className="dgrid">
+        <section className="card c5" aria-label="Sales overview"><div className="row"><h2 className="display sect"><span className="si" aria-hidden="true"><Icon name="chart" size={18} /></span>Sales overview</h2><span className="hint">Last 7 days</span></div>{o ? <SalesChart series={o.series} /> : <p className="hint">Loading…</p>}</section>
+        <section className="card c4" aria-label="Business modules"><h2 className="display sect">Business modules</h2>
+          <div className="mods">{modTiles.map(g => <button key={g.id} className={`mod ${MODULE_TONE[g.id] ?? 'g'}`} onClick={() => go(g.tabs[0].id)}><span className="mi"><Icon name={g.icon} size={26} /></span><span>{g.label}{g.soon ? <small> soon</small> : null}</span></button>)}</div></section>
+        <section className="card c3" aria-label="Quick actions"><h2 className="display sect"><span className="si" aria-hidden="true">⚡</span>Quick actions</h2>
+          <div className="qa">
+            {has('counter') && <button className="qb g" onClick={() => go('counter')}><Icon name="cart" size={20} />New sale</button>}
+            {docsOn && <button className="qb d" onClick={() => go('documents')}><Icon name="doc" size={20} />Quote or invoice</button>}
+            {has('purchasing') && <button className="qb b" onClick={() => go('purchasing')}><Icon name="bag" size={20} />Buy from a supplier</button>}
+            {has('accounting') && <button className="qb o" onClick={() => go('accounting')}><Icon name="coins" size={20} />Record an expense</button>}
+            <button className="qb w" onClick={() => go('reports')}><Icon name="chart" size={20} />View reports</button>
+          </div></section>
+
+        <section className="card c3" aria-label="Finance summary"><h2 className="display sect"><span className="si" aria-hidden="true"><Icon name="coins" size={18} /></span>Finance <span className="hint" style={{ fontWeight: 400 }}>· this month</span></h2>
+          {!fin ? <p className="hint">{has('accounting') ? 'Loading…' : 'Not available for your role.'}</p> : <>
+            <FinRow icon="💰" tone="g" label="Net sales" value={fin.revenue.net} /><FinRow icon="➖" tone="r" label="Expenses" value={fin.expenses.total} /><FinRow icon="📈" tone="b" label="Net profit" value={fin.netProfit} bold />
+            <p className="hint" style={{ margin: '6px 0 0' }}>Profit is an estimate. <button className="linkbtn" style={{ minHeight: 0 }} onClick={() => go('accounting')}>Open Finance</button></p></>}</section>
+        <section className="card c3" aria-label="Inventory status"><h2 className="display sect"><span className="si" aria-hidden="true"><Icon name="box" size={18} /></span>Inventory status</h2>
+          {!stock ? <p className="hint">{has('products') ? 'Loading…' : 'Not available for your role.'}</p> : !stock.total ? <p className="hint">No tracked products yet.</p> :
+            <div className="donutrow"><Donut parts={[{ v: stock.ok, c: 'var(--ok)' }, { v: stock.low, c: 'var(--amber)' }, { v: stock.out, c: 'var(--bad)' }]} label={`${pct(stock.ok, stock.total)}%`} sub="In stock" />
+              <ul className="legend"><li><i style={{ background: 'var(--ok)' }} />In stock <b>{pct(stock.ok, stock.total)}%</b></li><li><i style={{ background: 'var(--amber)' }} />Low stock <b>{pct(stock.low, stock.total)}%</b></li><li><i style={{ background: 'var(--bad)' }} />Out of stock <b>{pct(stock.out, stock.total)}%</b></li></ul></div>}</section>
+        <section className="card c3" aria-label="HR snapshot"><h2 className="display sect"><span className="si" aria-hidden="true"><Icon name="people" size={18} /></span>HR snapshot</h2>
+          {!staff ? <p className="hint">{has('staff') ? 'Loading…' : 'Not available for your role.'}</p> : <>
+            <FinRow icon="👥" tone="b" label="Team members" value={staff.length} plain /><FinRow icon="✅" tone="g" label="Active" value={staff.filter(x => !x.disabled).length} plain /><FinRow icon="🔒" tone="p" label="Switched off" value={staff.filter(x => x.disabled).length} plain />
+            <p className="hint" style={{ margin: '6px 0 0' }}>Payroll and leave are planned for a later release.</p></>}</section>
+        <section className="card c3" aria-label="Notifications"><h2 className="display sect"><span className="si" aria-hidden="true">🔔</span>Notifications</h2>
+          {!o ? <p className="hint">Loading…</p> : !alerts.length ? <div className="todo"><span className="t-ico" aria-hidden="true">✅</span><span className="grow"><b>All clear.</b><br /><span className="hint">Stock is healthy and nothing is overdue.</span></span></div> :
+            alerts.slice(0, 4).map(t => <div className={`todo ${t.tone}`} key={t.key}><span className="t-ico" aria-hidden="true">{t.icon}</span><span className="grow"><b>{t.title}</b><br /><span className="hint">{t.sub}</span></span><button className="btn ghost small" onClick={() => go(t.to)}>Open</button></div>)}</section>
+
+        <section className="card c4" aria-label="Recent activities"><h2 className="display sect"><span className="si" aria-hidden="true">🕘</span>Recent activities</h2>
+          {!activity.length ? <p className="hint">Nothing yet. Sales and invoices will show here.</p> : activity.map(a => <div className="act" key={a.key}><span aria-hidden="true">{a.icon}</span><span className="grow">{a.text}</span><span className="hint">{ago(a.at)}</span></div>)}</section>
+        <section className="card c4" aria-label="Project progress"><h2 className="display sect"><span className="si" aria-hidden="true"><Icon name="truck" size={18} /></span>Deliveries &amp; installs</h2>
+          {!j ? <p className="hint">{jobsOn ? 'Loading…' : 'Not used by this kind of business.'}</p> : (() => { const t = j.sched + j.going + j.done; return <>
+            <Bar label="Scheduled" n={j.sched} p={pct(j.sched, t)} tone="b" /><Bar label="In progress" n={j.going} p={pct(j.going, t)} tone="o" /><Bar label="Done this month" n={j.done} p={pct(j.done, t)} tone="g" />
+            {!t && <p className="hint" style={{ margin: '6px 0 0' }}>No jobs yet.</p>}</>; })()}</section>
+        <section className="card c4" aria-label="Upcoming"><h2 className="display sect"><span className="si" aria-hidden="true">📅</span>Upcoming jobs</h2>
+          {!j?.upcoming.length ? <p className="hint">{jobsOn ? 'No upcoming deliveries or installs.' : 'Not used by this kind of business.'}</p> : j.upcoming.map(x => <div className="act" key={x.id}><span aria-hidden="true">{x.type === 'installation' ? '🛠️' : '🚚'}</span><span className="grow"><b>{x.customerName}</b><br /><span className="hint">{x.number} · {x.siteAddress}</span></span><span className="mono hint">{new Date(x.scheduledFor + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span></div>)}</section>
       </div>
-
-      {!o && !err && <div className="kpis" aria-busy="true">{[0, 1, 2, 3].map(i => <div key={i} className="card kpi" style={{ minHeight: 112, opacity: .5 }} />)}</div>}
-      {o && <>
-        <section className="kpis" aria-label="Key figures">
-          <Kpi icon="💰" label="Today's sales" value={fmtGHS(o.today.sales)} sub={<>{delta === null ? <span>No sales yesterday</span> : <span className={`delta ${delta >= 0 ? 'up' : 'down'}`}>{delta >= 0 ? '▲' : '▼'} {Math.abs(delta)}% <span className="hint" style={{ fontWeight: 400 }}>vs yesterday</span></span>}</>} />
-          <Kpi icon="📅" label="This month" value={fmtGHS(o.monthSales)} sub={<span>Before tax</span>} />
-          <Kpi icon="🧮" label="Sales today" value={String(o.today.orders + o.today.invoices)} sub={<span>{o.today.orders} at the till{docs ? ` · ${o.today.invoices} invoiced` : ''}</span>} />
-          {docs && <Kpi icon="🧾" label="Customers owe you" value={fmtGHS(o.receivables.total)} alert={o.receivables.overdueCount > 0} sub={<span>{o.receivables.overdueCount > 0 ? `${o.receivables.overdueCount} overdue` : 'Nothing overdue'}</span>} onClick={() => go('documents')} />}
-          {jobs && <Kpi icon="🚚" label="Jobs today" value={String(o.jobs.today)} alert={o.jobs.late > 0} sub={<span>{o.jobs.upcoming} coming up{o.jobs.late ? ` · ${o.jobs.late} late` : ''}</span>} onClick={() => go('jobs')} />}
-          {tables && <Kpi icon="🍽️" label="Open table orders" value={String(o.openTableOrders)} alert={delays.length > 0} sub={<span>{delays.length ? `${delays.length} delayed` : 'All on time'}</span>} onClick={() => go('kitchen')} />}
-        </section>
-
-        <div className="dash-grid">
-          <section className="card" aria-label="Sales over the last 7 days"><div className="row"><h2 className="display" style={{ margin: 0, fontSize: 17 }}>Sales, last 7 days</h2><span className="hint">{fmtGHS(o.series.reduce((s, d) => s + d.sales, 0))} total</span></div><SalesChart series={o.series} /></section>
-          <section className="card" aria-label="Top sellers"><h2 className="display" style={{ margin: '0 0 6px', fontSize: 17 }}>Top sellers <span className="hint" style={{ fontWeight: 400 }}>· last 30 days</span></h2>
-            {!o.topProducts.length && <p className="hint" style={{ margin: 0 }}>Nothing sold yet. Your best sellers will show here.</p>}
-            {o.topProducts.map(p => <div className="toprow" key={p.name}><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}><b>{p.name}</b> <span className="hint">× {p.qty}</span></span><span className="mono">{fmtGHS(p.revenue)}</span><span className="meter" aria-hidden="true"><i style={{ width: `${Math.max(4, p.revenue / o.topProducts[0].revenue * 100)}%` }} /></span></div>)}</section>
-        </div>
-
-        <div className="dash-grid">
-          <section className="card" aria-label="Needs attention"><h2 className="display" style={{ margin: '0 0 4px', fontSize: 17 }}>Needs your attention</h2>
-            {!todos.length && <div className="todo"><span className="t-ico" aria-hidden="true">✅</span><span className="grow"><b>All clear.</b><br /><span className="hint">Stock is healthy and nothing is overdue.</span></span></div>}
-            {todos.map(t => <div className={`todo ${t.tone}`} key={t.key}><span className="t-ico" aria-hidden="true">{t.icon}</span><span className="grow"><b>{t.title}</b><br /><span className="hint">{t.sub}</span></span>{(t.to !== 'products' || modules.includes('products')) && <button className="btn ghost small" onClick={() => go(t.to)}>Open</button>}</div>)}</section>
-          <section className="card" aria-label="Attendant performance"><h2 className="display" style={{ margin: '0 0 6px', fontSize: 17 }}>Team performance</h2>
-            {!rows.length ? <p className="hint" style={{ margin: 0 }}>No orders yet.</p> : <div style={{ overflowX: 'auto' }}><table><thead><tr><th>Name</th><th>Orders</th><th>Revenue</th><th>Status</th></tr></thead><tbody>
-              {rows.map(r => <tr key={r.attendantId}><td><b>{r.name}</b></td><td className="mono">{r.orders}</td><td className="mono">{fmtGHS(r.revenue)}</td><td><span className={`chip${flag(r) === 'On track' ? '' : ' warn'}`}>{flag(r)}</span></td></tr>)}</tbody></table></div>}</section>
-        </div>
-      </>}
+      <span hidden>{GROUPS.length}</span>
     </div>
   );
 }
 
-function Kpi({ icon, label, value, sub, alert, onClick }: { icon: string; label: string; value: string; sub: React.ReactNode; alert?: boolean; onClick?: () => void }) {
-  const inner = <><span className="k-label"><span className="k-ico" aria-hidden="true">{icon}</span>{label}</span><span className="k-val">{value}</span><span className="k-sub">{sub}</span></>;
-  return onClick ? <button className={`card kpi${alert ? ' alert' : ''}`} style={{ textAlign: 'left', color: 'inherit', cursor: 'pointer' }} onClick={onClick}>{inner}</button> : <div className={`card kpi${alert ? ' alert' : ''}`}>{inner}</div>;
+const TONE_ICON = 'ico';
+function Tile({ tone, icon, label, value, sub, onClick }: { tone: 'g' | 'g2' | 'b' | 'o'; icon: Parameters<typeof Icon>[0]['name']; label: string; value: string; sub: string; onClick?: () => void }) {
+  const inner = <><span className={`${TONE_ICON}-big`} aria-hidden="true"><Icon name={icon} size={46} /></span><span className="tl">{label}</span><span className="tv">{value}</span><span className="ts">{sub}</span></>;
+  return onClick ? <button className={`tile ${tone}`} onClick={onClick}>{inner}</button> : <div className={`tile ${tone}`}>{inner}</div>;
 }
-
-/** One series of daily totals. Bars sit on the baseline, today is full strength, hover or focus shows the exact figure. */
-function SalesChart({ series }: { series: Overview['series'] }) {
-  const W = 560, H = 220, L = 44, R = 8, T = 16, B = 28; const max = Math.max(...series.map(s => s.sales), 1);
-  const step = niceStep(max); const top = Math.ceil(max / step) * step; const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
-  const bw = (W - L - R) / series.length; const y = (v: number) => T + (H - T - B) * (1 - v / top); const [hover, setHover] = useState<number | null>(null); const box = useRef<HTMLDivElement>(null);
-  const empty = series.every(s => s.sales === 0);
+const FinRow = ({ icon, tone, label, value, bold, plain }: { icon: string; tone: string; label: string; value: number; bold?: boolean; plain?: boolean }) => (
+  <div className="frow"><span className={`fi ${tone}`} aria-hidden="true">{icon}</span><span className="grow">{bold ? <b>{label}</b> : label}</span><span className="mono">{plain ? value : fmtGHS(value)}</span></div>
+);
+const Bar = ({ label, n, p, tone }: { label: string; n: number; p: number; tone: string }) => (
+  <div className="pbar"><div className="row"><span>{label}</span><span className="mono hint">{n}</span></div><div className={`track ${tone}`} role="img" aria-label={`${label}: ${n}`}><i style={{ width: `${Math.max(n ? 4 : 0, p)}%` }} /></div></div>
+);
+function Donut({ parts, label, sub }: { parts: { v: number; c: string }[]; label: string; sub: string }) {
+  const total = parts.reduce((s, p) => s + p.v, 0) || 1; const r = 42, C = 2 * Math.PI * r; let off = 0;
   return (
-    <div ref={box} style={{ position: 'relative' }}>
-      <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Daily sales for the last 7 days. ${series.map(s => `${dayName(s.date)} ${fmtGHS(s.sales)}`).join(', ')}.`}>
-        {ticks.map(t => <g key={t}><line className="gridl" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text x={L - 8} y={y(t) + 4} textAnchor="end">{short(t)}</text></g>)}
-        {series.map((s, i) => { const x = L + i * bw + bw * .2, w = bw * .6, h = Math.max(0, (H - T - B) * s.sales / top), last = i === series.length - 1;
-          return (<g key={s.date} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} tabIndex={0} aria-label={`${dayLong(s.date)}: ${fmtGHS(s.sales)}`}>
-            <rect className="bar-hit" x={L + i * bw} y={T} width={bw} height={H - T - B} />
-            {h > 0 && <path className={`bar-rect${hover !== null && hover !== i ? ' dim' : !last && hover === null ? ' dim' : ''}`} d={roundTop(x, y(s.sales), w, h, 4)} />}
-            <text x={x + w / 2} y={H - 8} textAnchor="middle" style={last ? { fontWeight: 700, fill: 'var(--text)' } : undefined}>{last ? 'Today' : dayName(s.date)}</text>
-            {last && s.sales > 0 && hover === null && <text x={x + w / 2} y={y(s.sales) - 6} textAnchor="middle" style={{ fill: 'var(--text)', fontWeight: 700 }}>{short(s.sales)}</text>}</g>); })}
-      </svg>
-      {hover !== null && <div className="chart-tip" style={{ left: `${(L + hover * bw + bw / 2) / W * 100}%`, top: `${y(series[hover].sales) / H * 100}%` }}>{dayLong(series[hover].date)} · <b>{fmtGHS(series[hover].sales)}</b></div>}
-      {empty && <p className="hint" style={{ textAlign: 'center', margin: '-8px 0 0' }}>No sales in the last 7 days yet.</p>}
-      <table className="sr-only"><caption>Daily sales, last 7 days</caption><thead><tr><th>Day</th><th>Sales</th></tr></thead><tbody>{series.map(s => <tr key={s.date}><td>{dayLong(s.date)}</td><td>{fmtGHS(s.sales)}</td></tr>)}</tbody></table>
-    </div>
+    <svg viewBox="0 0 120 120" width="130" height="130" role="img" aria-label={`${label} ${sub}`}>
+      <circle cx="60" cy="60" r={r} fill="none" stroke="var(--line)" strokeWidth="14" />
+      {parts.filter(p => p.v > 0).map((p, i) => { const len = p.v / total * C; const el = <circle key={i} cx="60" cy="60" r={r} fill="none" stroke={p.c} strokeWidth="14" strokeDasharray={`${Math.max(0, len - 1.5)} ${C}`} strokeDashoffset={-off} transform="rotate(-90 60 60)" />; off += len; return el; })}
+      <text x="60" y="58" textAnchor="middle" style={{ font: "700 20px 'DM Sans'", fill: 'var(--text)' }}>{label}</text><text x="60" y="76" textAnchor="middle" style={{ font: "500 11px Inter", fill: 'var(--muted)' }}>{sub}</text>
+    </svg>
   );
 }
-const niceStep = (max: number) => { const raw = max / 3, p = Math.pow(10, Math.floor(Math.log10(raw || 1))), n = raw / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; };
-/** A bar with only its top corners rounded, anchored flat on the baseline. */
-const roundTop = (x: number, y: number, w: number, h: number, r: number) => { const rr = Math.min(r, w / 2, h); return `M${x},${y + h} V${y + rr} Q${x},${y} ${x + rr},${y} H${x + w - rr} Q${x + w},${y} ${x + w},${y + rr} V${y + h} Z`; };

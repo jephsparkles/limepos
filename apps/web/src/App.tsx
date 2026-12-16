@@ -21,11 +21,16 @@ import { Documents } from './screens/Documents';
 import { Settings } from './screens/Settings';
 import { Profile } from './screens/Profile';
 import { UserMenu } from './screens/UserMenu';
+import { Facilities, Help } from './screens/Info';
+import { Reports } from './screens/Reports';
+import { Logo } from './components/Brand';
+import { Icon } from './components/Icon';
+import { GlobalSearch, Bell } from './components/TopBar';
+import { groupOf, navFor } from './lib/nav';
 import { Jobs } from './screens/Jobs';
 import { Purchasing } from './screens/Purchasing';
 import { Accounting } from './screens/Accounting';
 
-const ICONS: Record<Tab, string> = { profile: '👤', counter: '🛒', kitchen: '🍳', products: '📦', customers: '👥', documents: '🧾', jobs: '🚚', purchasing: '🏭', accounting: '📒', settings: '⚙️', staff: '🧑‍💼', dashboard: '📊' };
 const BIZ_CACHE = 'limepos.business.v1';
 const readBiz = (id: string): BizInfo | null => { try { const b = JSON.parse(localStorage.getItem(BIZ_CACHE) ?? 'null') as BizInfo | null; return b?.business.id === id ? b : null; } catch { return null; } };
 
@@ -118,21 +123,29 @@ export function App() {
     </main>);
   const tabs = tabsFor(me.role, modules);
   const canSell = tabs.some(t => t.id === 'counter');
+  const groups = navFor(me.role, modules); const activeGroup = groupOf(tab) ? groups.find(g => g.id === groupOf(tab)!.id) : undefined;
   return (
     <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
-      <header className="bar">
-        <button className="tab menu-btn" aria-label={menuOpen ? 'Hide menu' : 'Show menu'} aria-expanded={menuOpen} aria-controls="sidenav" onClick={toggleMenu}>{menuOpen ? '✕' : '☰'} <span>Menu</span></button>
-        <span className="display brand">LIME <b>POS</b></span><span className="bizname">{biz.business.name}</span>
-        <span style={{ flexGrow: 1 }} />
-        {canSell && <button className="sellbtn" aria-current={tab === 'counter' ? 'page' : undefined} onClick={() => setTab('counter')}><span aria-hidden="true">🛒</span>Sell</button>}
-        <UserMenu me={me} business={biz.business.name} onProfile={() => setTab('profile')} onSignOut={logOut} />
-      </header>
       <div className="body">
-        <nav id="sidenav" className="sidenav" aria-label="Main" hidden={!menuOpen}>
-          {tabs.map(t => <button key={t.id} className="navitem" aria-current={tab === t.id ? 'page' : undefined} onClick={() => { setTab(t.id); if (matchMedia('(max-width:720px)').matches) setMenuOpen(false); }}><span aria-hidden="true" className="ico">{ICONS[t.id]}</span>{t.label}</button>)}
+      <aside id="sidenav" className="sidenav" hidden={!menuOpen}>
+        <div className="side-logo"><Logo size={38} onDark /></div>
+        <nav aria-label="Main" className="sidelist">
+          {groups.map(g => { const on = activeGroup?.id === g.id; return <button key={g.id} className="navitem" aria-current={on ? 'page' : undefined} onClick={() => { setTab(g.tabs[0].id); if (matchMedia('(max-width:720px)').matches && g.tabs.length === 1) setMenuOpen(false); }}><Icon name={g.icon} size={22} /><span>{g.label}</span>{g.soon && <small className="soon-tag">soon</small>}</button>; })}
         </nav>
+        <div className="promo" aria-hidden="true"><b>Juice the <span>profits</span> out of your business.</b></div>
+      </aside>
         {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
         <div className="content">
+      <header className="bar">
+        <button className="iconbtn menu-btn" aria-label={menuOpen ? 'Hide menu' : 'Show menu'} aria-expanded={menuOpen} aria-controls="sidenav" onClick={toggleMenu}>{menuOpen ? '✕' : '☰'}</button>
+        <GlobalSearch me={me} modules={modules} go={setTab} />
+        <span className="bizname">{biz.business.name}</span>
+        <span style={{ flexGrow: 1 }} />
+        {canSell && <button className="sellbtn" aria-current={tab === 'counter' ? 'page' : undefined} onClick={() => setTab('counter')}><span aria-hidden="true">🛒</span>Sell</button>}
+        {can(me.role, 'report:view') && <Bell modules={modules} go={setTab} />}
+        <UserMenu me={me} business={biz.business.name} onProfile={() => setTab('profile')} onSignOut={logOut} />
+      </header>
+      {activeGroup && activeGroup.tabs.length > 1 && <nav className="subnav" aria-label="Section">{activeGroup.tabs.map(t => <button key={t.id} className="pill" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>)}</nav>}
       <div className={`banner ${online ? 'on' : 'off'}`} role="status">
         {online ? (queued ? `Syncing ${queued} saved item${queued > 1 ? 's' : ''}…` : 'Online') : `Offline. Sales are saved on this device${queued ? ` (${queued} waiting to sync)` : ''}.`}
       </div>
@@ -157,6 +170,9 @@ export function App() {
       {tab === 'purchasing' && <Purchasing me={me} modules={modules} />}
       {tab === 'accounting' && <Accounting me={me} />}
       {tab === 'staff' && <Staff me={me} modules={modules} />}
+      {tab === 'reports' && can(me.role, 'report:view') && <Reports me={me} modules={modules} go={setTab} />}
+      {tab === 'facilities' && <Facilities />}
+      {tab === 'help' && <Help me={me} go={setTab} />}
       {tab === 'profile' && <Profile me={me} business={biz.business.name} onRenamed={n => setMe({ ...me, name: n })} />}
       {tab === 'dashboard' && can(me.role, 'report:view') && <Dashboard me={me} modules={modules} go={setTab} />}
         </div>
