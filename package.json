@@ -1,0 +1,12 @@
+{
+  "name": "limepos",
+  "private": true,
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev:api": "npm run dev -w @limepos/api",
+    "dev:web": "npm run dev -w @limepos/web",
+    "test": "npm test -w @limepos/api -w @limepos/shared -w @limepos/web",
+    "typecheck": "npm run typecheck -w @limepos/shared -w @limepos/api -w @limepos/web",
+    "build": "npm run build -w @limepos/web"
+  }
+}

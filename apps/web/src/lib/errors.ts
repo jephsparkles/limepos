@@ -1,0 +1,13 @@
+/** Turns an API refusal into a sentence a cashier can act on. */
+export function describeError(status: number, body: any, nameOf: (id: string) => string = () => 'an item'): string {
+  const code = body?.error as string | undefined;
+  if (code === 'insufficient_stock') return `Not enough stock for ${nameOf(body.productId)}${typeof body.stock === 'number' ? ` (only ${body.stock} left)` : ''}. Reduce the quantity.`;
+  if (code === 'unavailable') return `${nameOf(body.productId)} is no longer available. Remove it from the order.`;
+  if (code === 'overpayment') return `That payment is more than the amount due${typeof body.due === 'number' ? ` (GHS ${body.due.toFixed(2)})` : ''}.`;
+  if (code === 'bad_transition') return 'That order has already moved on and cannot be changed this way.';
+  if (status === 400) return 'Some details are not valid. Check the quantities, phone number and payment reference.';
+  if (status === 401) return 'Your session expired. Sign out and sign in again, then retry.';
+  if (status === 403) return 'You do not have permission to do that. Ask a manager.';
+  if (status === 404) return 'The server could not find that order.';
+  return `The server refused this request (code ${status}).`;
+}

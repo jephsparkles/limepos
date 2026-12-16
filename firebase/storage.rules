@@ -1,0 +1,14 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Business logos and branding assets: anyone signed in to that business can view, managers upload.
+    match /businesses/{b}/branding/{file} {
+      allow read: if request.auth != null && request.auth.token.businessId == b;
+      allow write: if request.auth != null && request.auth.token.businessId == b
+                   && request.auth.token.role in ['owner', 'manager']
+                   && request.resource.size < 2 * 1024 * 1024
+                   && request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}

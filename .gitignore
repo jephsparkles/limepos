@@ -1,0 +1,45 @@
+# dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vercel/
+.railway/
+
+# secrets: environment files (keep a safe template)
+.env
+.env.*
+!.env.example
+
+# secrets: keys and cloud credentials
+*.pem
+*.key
+*.p12
+*.pfx
+serviceAccount*.json
+*service-account*.json
+*-firebase-adminsdk-*.json
+google-credentials*.json
+credentials.json
+.firebase/
+firebase-debug.log*
+firestore-debug.log
+ui-debug.log
+
+# local databases and data exports
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.rdb
+dump.*
+data/
+
+# logs and OS/editor noise
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,5 @@
+import type { Product } from '@limepos/shared';
+export const CACHE = 'limepos.products.v1';
+export const readCatalogue = (): Product[] => { try { return JSON.parse(localStorage.getItem(CACHE) ?? '[]'); } catch { return []; } };
+export const writeCatalogue = (p: Product[]) => { try { localStorage.setItem(CACHE, JSON.stringify(p)); } catch { /* cache is optional */ } };
+export const cachedName = (id: string) => readCatalogue().find(p => p.id === id)?.name ?? 'an item';

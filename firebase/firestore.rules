@@ -1,0 +1,16 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function inBusiness(b) { return signedIn() && request.auth.token.businessId == b; }
+    function isManager() { return request.auth.token.role in ['owner', 'manager']; }
+
+    // All writes go through the Lime POS API (Admin SDK bypasses these rules).
+    // Clients may only READ their own business, so live screens can subscribe later.
+    match /businesses/{b}/products/{id}  { allow read: if inBusiness(b); allow write: if false; }
+    match /businesses/{b}/orders/{id}    { allow read: if inBusiness(b); allow write: if false; }
+    match /businesses/{b}/payments/{id}  { allow read: if inBusiness(b) && isManager(); allow write: if false; }
+    match /businesses/{b}/issues/{id}    { allow read: if inBusiness(b) && isManager(); allow write: if false; }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
