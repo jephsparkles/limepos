@@ -43,8 +43,8 @@ export function registerProducts(app: Express, { repo, now, auth }: Ctx) {
     if (await skuTaken(s.businessId, next.sku, cur.id)) return r.status(409).json({ error: 'sku_taken', sku: next.sku });
     await repo.saveProduct(s.businessId, next);
     const moves: StockMove[] = [];
-    if (next.stock !== cur.stock) moves.push(move(cur.id, 'adjust', 'showroom', next.stock - cur.stock, s.uid, reason));
-    if ((next.warehouseStock ?? 0) !== (cur.warehouseStock ?? 0)) moves.push(move(cur.id, 'adjust', 'warehouse', (next.warehouseStock ?? 0) - (cur.warehouseStock ?? 0), s.uid, reason));
+    if (next.stock !== cur.stock) moves.push(move(cur.id, 'adjust', 'showroom', next.stock - cur.stock, s.uid, reason || 'manual edit'));
+    if ((next.warehouseStock ?? 0) !== (cur.warehouseStock ?? 0)) moves.push(move(cur.id, 'adjust', 'warehouse', (next.warehouseStock ?? 0) - (cur.warehouseStock ?? 0), s.uid, reason || 'manual edit'));
     if (moves.length) await repo.appendStockMoves(s.businessId, moves);
     r.json(next);
   });
