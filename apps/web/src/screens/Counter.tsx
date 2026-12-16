@@ -3,6 +3,7 @@ import { orderTotal, changeDue, fmtGHS, type Business, type Customer, type Modul
 import { api, sendSale } from '../lib/api';
 import { newRef } from '../lib/outbox';
 import { readCatalogue, writeCatalogue, variantOf } from '../lib/catalogue';
+import { receiptImage } from '../lib/receiptImage';
 import { printReceipt, receiptWhatsappLink, type Receipt } from '../lib/receipt';
 import { blockReason, normalizePhone, parseAmount, quickCash } from '../lib/checkout';
 
@@ -25,6 +26,17 @@ export function Counter({ me, modules, business, onChange }: { me: Session; modu
   const [error, setError] = useState(''); const [done, setDone] = useState<{ text: string; change?: number; queued: boolean; receipt?: Receipt } | null>(null);
   const [busy, setBusy] = useState(false); const [cartOpen, setCartOpen] = useState(false);
   const busyRef = useRef(false);
+  const [img, setImg] = useState<Blob | null>(null);
+  useEffect(() => { setImg(null); if (done?.receipt) receiptImage(done.receipt, business).then(setImg).catch(() => setImg(null)); }, [done?.receipt]);   // eslint-disable-line react-hooks/exhaustive-deps
+  async function shareImage(r: Receipt) {
+    if (!img) return; const file = new File([img], `receipt-${r.number}.png`, { type: 'image/png' });
+    try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: `Receipt ${r.number}` }); return; } } catch (e) { if ((e as Error).name === 'AbortError') return; }
+    // No share sheet (most computers): copy the picture, save it, and open the customer's WhatsApp chat so it can be pasted or attached.
+    let copied = false; try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': img })]); copied = true; } catch { /* clipboard not allowed */ }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(img); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    const digits = (r.customerPhone ?? '').replace(/\D/g, ''); window.open(`https://wa.me/${digits}`, '_blank', 'noopener');
+    setNotice(copied ? 'Receipt picture copied. In WhatsApp, click the message box and press Ctrl+V, then send.' : 'Receipt picture saved to your downloads. In WhatsApp, attach it and send.');
+  }
   const attempt = useRef<{ id: string; orderRef: string; payRef: string } | null>(null);   // stable ids so a retry can never double-create
 
   const refresh = useCallback(() => { setLoad(l => (l === 'ok' ? l : 'loading')); return api.products().then(p => { setProducts(p); writeCatalogue(p); setLoad('ok'); }).catch(() => setLoad('failed')); }, []);
@@ -119,7 +131,8 @@ export function Counter({ me, modules, business, onChange }: { me: Session; modu
               {done.queued && <div>Saved on this device. It will send when you're back online.</div>}
               {done.receipt && <div className="quick" style={{ margin: '8px 0' }}>
                 <button className="btn ghost small" onClick={() => { if (!printReceipt(done.receipt!, business)) setNotice('Allow pop-ups for this site to print the receipt.'); }}>🖨️ Print receipt</button>
-                <a className="btn ghost small" href={receiptWhatsappLink(done.receipt, business)} target="_blank" rel="noreferrer">💬 WhatsApp receipt</a>
+                <button className="btn ghost small" disabled={!img} onClick={() => shareImage(done.receipt!)}>📷 Send receipt as picture</button>
+                <a className="btn ghost small" href={receiptWhatsappLink(done.receipt, business)} target="_blank" rel="noreferrer">💬 WhatsApp as text</a>
               </div>}
               {done.receipt && !done.receipt.customerPhone && <div className="hint">No customer number was entered. WhatsApp will ask who to send it to.</div>}
               <button className="btn small" onClick={() => setDone(null)}>Start next sale</button>
