@@ -3,7 +3,7 @@ import { modulesFor } from '@limepos/shared';
 import { tabsFor, defaultTab } from './tabs';
 const ids = (r: Parameters<typeof tabsFor>[0], t: Parameters<typeof modulesFor>[0]) => tabsFor(r, modulesFor(t)).map(x => x.id);
 describe('tabs by role and business type', () => {
-  it('showroom owner: no kitchen, has products/customers/staff', () => expect(ids('owner', 'showroom')).toEqual(['counter', 'products', 'customers', 'documents', 'jobs', 'purchasing', 'staff', 'accounting', 'dashboard', 'settings']));
+  it('showroom owner: no kitchen, has products/customers/staff', () => expect(ids('owner', 'showroom')).toEqual(['dashboard', 'counter', 'products', 'customers', 'documents', 'jobs', 'purchasing', 'staff', 'accounting', 'settings']));
   it('a plain shop has no delivery jobs', () => expect(ids('owner', 'shop')).not.toContain('jobs'));
   it('restaurant owner gets the kitchen and accounting', () => { expect(ids('owner', 'restaurant')).toContain('kitchen'); expect(ids('owner', 'restaurant')).toContain('accounting'); });
   it('attendant sells and sees customers only', () => expect(ids('attendant', 'showroom')).toEqual(['counter', 'customers', 'documents', 'jobs']));

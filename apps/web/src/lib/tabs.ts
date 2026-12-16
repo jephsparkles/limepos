@@ -1,7 +1,8 @@
 import type { Module, Role } from '@limepos/shared';
-export type Tab = 'counter' | 'documents' | 'jobs' | 'purchasing' | 'accounting' | 'settings' | 'kitchen' | 'products' | 'customers' | 'staff' | 'dashboard';
+export type Tab = 'dashboard' | 'profile' | 'counter' | 'documents' | 'jobs' | 'purchasing' | 'accounting' | 'settings' | 'kitchen' | 'products' | 'customers' | 'staff';
 const ALL: Role[] = ['owner', 'manager', 'attendant', 'kitchen'];
 const DEFS: { id: Tab; label: string; roles: Role[]; module: Module }[] = [
+  { id: 'dashboard', label: 'Dashboard', roles: ['owner', 'manager'], module: 'dashboard' },
   { id: 'counter', label: 'Sell', roles: ['owner', 'manager', 'attendant'], module: 'counter' },
   { id: 'kitchen', label: 'Kitchen', roles: ALL, module: 'kitchen' },
   { id: 'products', label: 'Products', roles: ['owner', 'manager'], module: 'products' },
@@ -11,7 +12,6 @@ const DEFS: { id: Tab; label: string; roles: Role[]; module: Module }[] = [
   { id: 'purchasing', label: 'Purchasing', roles: ['owner', 'manager'], module: 'purchasing' },
   { id: 'staff', label: 'Staff', roles: ['owner', 'manager'], module: 'staff' },
   { id: 'accounting', label: 'Accounting', roles: ['owner', 'manager'], module: 'accounting' },
-  { id: 'dashboard', label: 'Dashboard', roles: ['owner', 'manager'], module: 'dashboard' },
   { id: 'settings', label: 'Settings', roles: ['owner'], module: 'settings' },
 ];
 /** Tabs a person sees: their role allows it AND their business type includes the module (a showroom never sees Kitchen). */

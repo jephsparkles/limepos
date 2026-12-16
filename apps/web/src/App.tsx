@@ -19,11 +19,13 @@ import { Staff } from './screens/Staff';
 import { Setup } from './screens/Setup';
 import { Documents } from './screens/Documents';
 import { Settings } from './screens/Settings';
+import { Profile } from './screens/Profile';
+import { UserMenu } from './screens/UserMenu';
 import { Jobs } from './screens/Jobs';
 import { Purchasing } from './screens/Purchasing';
 import { Accounting } from './screens/Accounting';
 
-const ICONS: Record<Tab, string> = { counter: '🛒', kitchen: '🍳', products: '📦', customers: '👥', documents: '🧾', jobs: '🚚', purchasing: '🏭', accounting: '📒', settings: '⚙️', staff: '🧑‍💼', dashboard: '📊' };
+const ICONS: Record<Tab, string> = { profile: '👤', counter: '🛒', kitchen: '🍳', products: '📦', customers: '👥', documents: '🧾', jobs: '🚚', purchasing: '🏭', accounting: '📒', settings: '⚙️', staff: '🧑‍💼', dashboard: '📊' };
 const BIZ_CACHE = 'limepos.business.v1';
 const readBiz = (id: string): BizInfo | null => { try { const b = JSON.parse(localStorage.getItem(BIZ_CACHE) ?? 'null') as BizInfo | null; return b?.business.id === id ? b : null; } catch { return null; } };
 
@@ -115,14 +117,15 @@ export function App() {
       <button className="btn" onClick={() => setBizTry(n => n + 1)}>Check again</button><button className="btn ghost" onClick={logOut}>Sign out</button>
     </main>);
   const tabs = tabsFor(me.role, modules);
+  const canSell = tabs.some(t => t.id === 'counter');
   return (
     <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
       <header className="bar">
         <button className="tab menu-btn" aria-label={menuOpen ? 'Hide menu' : 'Show menu'} aria-expanded={menuOpen} aria-controls="sidenav" onClick={toggleMenu}>{menuOpen ? '✕' : '☰'} <span>Menu</span></button>
-        <span className="display" style={{ fontSize: 18, color: 'var(--lime)' }}>LIME <span style={{ color: '#fff' }}>POS</span></span><span className="bizname">{biz.business.name}</span>
+        <span className="display brand">LIME <b>POS</b></span><span className="bizname">{biz.business.name}</span>
         <span style={{ flexGrow: 1 }} />
-        <span style={{ fontSize: 13 }}>{me.name}</span>
-        <button className="tab" onClick={logOut}>Sign out</button>
+        {canSell && <button className="sellbtn" aria-current={tab === 'counter' ? 'page' : undefined} onClick={() => setTab('counter')}><span aria-hidden="true">🛒</span>Sell</button>}
+        <UserMenu me={me} business={biz.business.name} onProfile={() => setTab('profile')} onSignOut={logOut} />
       </header>
       <div className="body">
         <nav id="sidenav" className="sidenav" aria-label="Main" hidden={!menuOpen}>
@@ -154,7 +157,8 @@ export function App() {
       {tab === 'purchasing' && <Purchasing me={me} modules={modules} />}
       {tab === 'accounting' && <Accounting me={me} />}
       {tab === 'staff' && <Staff me={me} modules={modules} />}
-      {tab === 'dashboard' && can(me.role, 'report:view') && <Dashboard />}
+      {tab === 'profile' && <Profile me={me} business={biz.business.name} onRenamed={n => setMe({ ...me, name: n })} />}
+      {tab === 'dashboard' && can(me.role, 'report:view') && <Dashboard me={me} modules={modules} go={setTab} />}
         </div>
       </div>
     </div>

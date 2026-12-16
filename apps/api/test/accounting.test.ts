@@ -45,3 +45,12 @@ describe('financial report end to end', () => {
     expect((await call('get', '/reports/financial?from=2026-12-31&to=2026-12-01', mgr)).body.error).toBe('bad_period'); expect((await call('get', '/reports/financial?from=2026-12-01&to=2026-12-31', att)).status).toBe(403);
   });
 });
+
+describe('dashboard overview', () => {
+  it('returns headline numbers for managers and refuses attendants', async () => {
+    const tile = (await call('post', '/products', owner, { name: 'Tile', category: 'Tiles', price: 100, stock: 2, lowStockAt: 5 })).body;
+    await call('post', '/orders', att, { clientRef: 'ref-bbbb1111', kind: 'counter', items: [{ productId: tile.id, qty: 1 }] }).then(o => call('post', `/orders/${o.body.id}/payments`, att, { clientRef: 'pay-bbbb1111', method: 'cash', amount: 100 }));
+    const r = (await call('get', '/reports/overview', mgr)).body; expect(r.today).toMatchObject({ sales: 100, orders: 1 }); expect(r.series).toHaveLength(7); expect(r.lowStock[0]).toMatchObject({ name: 'Tile', stock: 1 });
+    expect((await call('get', '/reports/overview', att)).status).toBe(403);
+  });
+});

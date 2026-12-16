@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { EXPENSE_CATEGORIES, buildFinancials, type Expense } from '@limepos/shared';
+import { EXPENSE_CATEGORIES, buildFinancials, buildOverview, type Expense } from '@limepos/shared';
 import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
@@ -34,5 +34,12 @@ export function registerAccounting(app: Express, { repo, now, auth }: Ctx) {
     const b = s.businessId;
     const [orders, payments, docs, expenses, pos, products] = await Promise.all([repo.listOrders(b), repo.listPayments(b), repo.listDocuments(b), repo.listExpenses(b), repo.listPurchaseOrders(b), repo.listProducts(b)]);
     r.json(buildFinancials({ orders, payments, docs, expenses, pos, products, from: p.data.from, to: p.data.to, today: now().toISOString().slice(0, 10) }));
+  });
+
+  // Everything the dashboard needs in one call.
+  app.get('/reports/overview', auth, require_('report:view'), async (q, r) => {
+    const b = q.session!.businessId;
+    const [orders, docs, jobs, products] = await Promise.all([repo.listOrders(b), repo.listDocuments(b), repo.listJobs(b), repo.listProducts(b)]);
+    r.json(buildOverview({ orders, docs, jobs, products, today: now().toISOString().slice(0, 10) }));
   });
 }
