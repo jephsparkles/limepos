@@ -19,8 +19,9 @@ import { Staff } from './screens/Staff';
 import { Setup } from './screens/Setup';
 import { Documents } from './screens/Documents';
 import { Settings } from './screens/Settings';
+import { Jobs } from './screens/Jobs';
 
-const ICONS: Record<Tab, string> = { counter: '🛒', kitchen: '🍳', products: '📦', customers: '👥', documents: '🧾', settings: '⚙️', staff: '🧑‍💼', dashboard: '📊' };
+const ICONS: Record<Tab, string> = { counter: '🛒', kitchen: '🍳', products: '📦', customers: '👥', documents: '🧾', jobs: '🚚', settings: '⚙️', staff: '🧑‍💼', dashboard: '📊' };
 const BIZ_CACHE = 'limepos.business.v1';
 const readBiz = (id: string): BizInfo | null => { try { const b = JSON.parse(localStorage.getItem(BIZ_CACHE) ?? 'null') as BizInfo | null; return b?.business.id === id ? b : null; } catch { return null; } };
 
@@ -44,6 +45,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('counter');
   const [menuOpen, setMenuOpen] = useState(() => { try { const v = localStorage.getItem('limepos.menu'); return v ? v === '1' : !matchMedia('(max-width:720px)').matches; } catch { return true; } });
   const toggleMenu = () => setMenuOpen(o => { try { localStorage.setItem('limepos.menu', o ? '0' : '1'); } catch { /* optional */ } return !o; });
+  const [jobDraft, setJobDraft] = useState<import('@limepos/shared').Doc | null>(null);
   const [biz, setBiz] = useState<BizInfo | 'missing' | null>(null); const [bizErr, setBizErr] = useState('');
   const [queued, setQueued] = useState(pending());
   const [rejected, setRejected] = useState<Rejected[]>(rejectedList());
@@ -144,8 +146,9 @@ export function App() {
       {tab === 'kitchen' && modules.includes('kitchen') && <Kitchen me={me} />}
       {tab === 'products' && <Products modules={modules} />}
       {tab === 'customers' && <Customers me={me} />}
-      {tab === 'documents' && <Documents me={me} biz={biz.business} />}
+      {tab === 'documents' && <Documents me={me} biz={biz.business} onSchedule={modules.includes('jobs') && me.role !== 'attendant' ? d => { setJobDraft(d); setTab('jobs'); } : undefined} />}
       {tab === 'settings' && me.role === 'owner' && <Settings biz={biz.business} onSaved={b => { try { localStorage.setItem(BIZ_CACHE, JSON.stringify(b)); } catch { /* optional */ } setBiz(b); }} />}
+      {tab === 'jobs' && <Jobs me={me} draft={jobDraft} onDraftUsed={() => setJobDraft(null)} />}
       {tab === 'staff' && <Staff me={me} modules={modules} />}
       {tab === 'dashboard' && can(me.role, 'report:view') && <Dashboard />}
         </div>

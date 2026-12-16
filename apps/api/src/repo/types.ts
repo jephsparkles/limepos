@@ -1,4 +1,4 @@
-import type { Business, Customer, Doc, IssueFlag, Order, PaymentEntry, Product, StaffMember, StockMove } from '@limepos/shared';
+import type { Business, Customer, Doc, Job, IssueFlag, Order, PaymentEntry, Product, StaffMember, StockMove } from '@limepos/shared';
 /** Storage boundary. Memory impl for dev/tests; Firestore impl for production. */
 export interface Repo {
   listProducts(biz: string): Promise<Product[]>;
@@ -7,6 +7,9 @@ export interface Repo {
   saveProducts(biz: string, ps: Product[]): Promise<void>;                 // batched (Firestore max 500 per batch)
   getBusiness(biz: string): Promise<Business | undefined>;
   saveBusiness(b: Business): Promise<void>;
+  listJobs(biz: string): Promise<Job[]>;
+  getJob(biz: string, id: string): Promise<Job | undefined>;
+  saveJob(biz: string, j: Job): Promise<void>;
   listDocuments(biz: string): Promise<Doc[]>;
   getDocument(biz: string, id: string): Promise<Doc | undefined>;
   saveDocument(biz: string, d: Doc): Promise<void>;

@@ -84,3 +84,4 @@ select.field{padding:0 8px}
   .bizname{display:none}
 }
 @media (max-width:720px){.bar{position:sticky;top:0;z-index:50}}
+.jobgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}.jobcard{text-align:left;display:flex;flex-direction:column;gap:4px;cursor:pointer;color:var(--dark);border:1.5px solid var(--ctl)}

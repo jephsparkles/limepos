@@ -1,4 +1,4 @@
-import type { Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
+import type { Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
 import { flush, type Job, type SendResult } from './outbox';
 import { submitSale } from './sale';
 import { cachedName } from './catalogue';
@@ -26,6 +26,10 @@ export const api = {
   createDoc: (b: { kind: DocKind; customerId: string; lines: { productId?: string; description?: string; qty: number; unitPrice?: number }[]; notes?: string; dueAt?: string; validUntil?: string }) => req<Doc>('POST', '/documents', b),
   convertDoc: (id: string) => req<Doc>('POST', `/documents/${id}/convert`),
   payDoc: (id: string, b: { amount: number; method: string; reference?: string; clientRef: string }) => req<Doc>('POST', `/documents/${id}/payments`, b),
+  jobs: (q = '') => req<DeliveryJob[]>('GET', `/jobs${q}`),
+  createJob: (b: { type: JobType; customerId: string; invoiceId?: string; siteAddress?: string; scheduledFor: string; timeSlot?: string; assigneeUid?: string; notes?: string }) => req<DeliveryJob>('POST', '/jobs', b),
+  editJob: (id: string, b: { siteAddress?: string; scheduledFor?: string; timeSlot?: string; assigneeUid?: string | null; notes?: string }) => req<DeliveryJob>('PATCH', `/jobs/${id}`, b),
+  jobStatus: (id: string, b: { status: JobStatus; note?: string; receivedBy?: string }) => req<DeliveryJob>('POST', `/jobs/${id}/status`, b),
   creditDoc: (id: string, b: { lines: { index: number; qty: number }[]; restock: boolean; reason?: string }) => req<Doc>('POST', `/documents/${id}/credits`, b),
   refundDoc: (id: string, b: { amount: number; method: string; reference?: string; clientRef: string }) => req<Doc>('POST', `/documents/${id}/refunds`, b),
   voidDoc: (id: string) => req<Doc>('POST', `/documents/${id}/void`),

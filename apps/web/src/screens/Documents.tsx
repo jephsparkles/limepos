@@ -11,7 +11,7 @@ type Row = Awaited<ReturnType<typeof api.docs>>[number];
 const STATUS: Record<string, string> = { open: 'Open', accepted: 'Invoiced', void: 'Cancelled', unpaid: 'Unpaid', part_paid: 'Part paid', paid: 'Paid', credited: 'Credited' };
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function Documents({ me, biz }: { me: Session; biz: Business }) {
+export function Documents({ me, biz, onSchedule }: { me: Session; biz: Business; onSchedule?: (d: Doc) => void }) {
   const [kind, setKind] = useState<DocKind>('invoice'); const [rows, setRows] = useState<Row[]>([]); const [state, setState] = useState<'loading' | 'ok' | 'failed'>('loading'); const [err, setErr] = useState('');
   const [filter, setFilter] = useState<'all' | 'unpaid' | 'overdue'>('all'); const [creating, setCreating] = useState<DocKind | null>(null); const [open, setOpen] = useState<Doc | null>(null);
   const load = useCallback(() => api.docs(`?kind=${kind}`).then(r => { setRows(r); setState('ok'); setErr(''); }).catch(e => { setErr(errText(e)); setState('failed'); }), [kind]);
@@ -21,7 +21,7 @@ export function Documents({ me, biz }: { me: Session; biz: Business }) {
   const overdue = rows.filter(r => isOverdue(r, today())); const shownRows = kind === 'invoice' ? rows.filter(r => filter === 'all' || (filter === 'unpaid' ? r.balance > 0 && r.status !== 'void' : isOverdue(r, today()))) : rows;
 
   if (creating) return <div className="page"><NewDoc kind={creating} biz={biz} onCancel={() => setCreating(null)} onCreated={d => { setCreating(null); setKind(d.kind); load(); setOpen(d); }} /></div>;
-  if (open) return <div className="page"><DocView key={open.id} doc={open} biz={biz} me={me} onBack={() => { setKind(open.kind); setOpen(null); }} onChanged={d => { setOpen(d); }} onOpen={show} /></div>;
+  if (open) return <div className="page"><DocView key={open.id} doc={open} biz={biz} me={me} onSchedule={onSchedule} onBack={() => { setKind(open.kind); setOpen(null); }} onChanged={d => { setOpen(d); }} onOpen={show} /></div>;
   return (
     <div className="page">
       <div className="row" style={{ flexWrap: 'wrap' }}><h2 className="display" style={{ margin: 0 }}>Quotes &amp; invoices</h2>
@@ -85,7 +85,7 @@ function NewDoc({ kind, biz, onCancel, onCreated }: { kind: DocKind; biz: Busine
   );
 }
 
-function DocView({ doc, biz, me, onBack, onChanged, onOpen }: { doc: Doc; biz: Business; me: Session; onBack: () => void; onChanged: (d: Doc) => void; onOpen: (id: string) => void }) {
+function DocView({ doc, biz, me, onSchedule, onBack, onChanged, onOpen }: { doc: Doc; biz: Business; me: Session; onSchedule?: (d: Doc) => void; onBack: () => void; onChanged: (d: Doc) => void; onOpen: (id: string) => void }) {
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [paying, setPaying] = useState(false); const [returning, setReturning] = useState(false); const [refunding, setRefunding] = useState(false);
   const mgr = me.role === 'owner' || me.role === 'manager';
   const [amount, setAmount] = useState(''); const [method, setMethod] = useState<'cash' | 'momo' | 'card'>('cash'); const [ref, setRef] = useState(''); const attempt = useRef(crypto.randomUUID());
@@ -100,6 +100,7 @@ function DocView({ doc, biz, me, onBack, onChanged, onOpen }: { doc: Doc; biz: B
           {doc.kind === 'quote' && doc.status === 'open' && <button className="btn small" disabled={busy} onClick={() => run(() => api.convertDoc(doc.id), d => onOpen(d.id))}>Accept → make invoice</button>}
           {doc.kind === 'invoice' && doc.balance > 0 && doc.status !== 'void' && <button className="btn small" onClick={() => { setPaying(p => !p); setAmount(doc.balance.toFixed(2)); }}>Record payment</button>}
           <a className="btn ghost small" style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }} href={whatsappLink(doc, biz)} target="_blank" rel="noreferrer">Share on WhatsApp</a>
+          {onSchedule && doc.kind === 'invoice' && doc.status !== 'void' && doc.status !== 'credited' && <button className="btn ghost small" onClick={() => onSchedule(doc)}>Schedule delivery / installation</button>}
           {mgr && doc.kind === 'invoice' && doc.status !== 'void' && doc.status !== 'credited' && <button className="btn ghost small" onClick={() => setReturning(r => !r)}>Return / credit note</button>}
           {mgr && (doc.refundable ?? 0) > 0 && <button className="btn small" onClick={() => setRefunding(r => !r)}>Refund {fmtGHS(doc.refundable!)}</button>}
           {canVoid && <button className="btn ghost small" disabled={busy} onClick={() => { if (confirm(`Cancel ${doc.number}?${doc.kind === 'invoice' ? ' Its stock goes back on the shelf.' : ''}`)) run(() => api.voidDoc(doc.id)); }}>Cancel {doc.kind}</button>}

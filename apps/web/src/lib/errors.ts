@@ -4,7 +4,7 @@ export function describeError(status: number, body: any, nameOf: (id: string) =>
   if (code === 'insufficient_stock') return `Not enough stock for ${nameOf(body.productId)}${typeof body.stock === 'number' ? ` (only ${body.stock} left)` : ''}. Reduce the quantity.`;
   if (code === 'unavailable') return `${nameOf(body.productId)} is no longer available. Remove it from the order.`;
   if (code === 'overpayment') return `That payment is more than the amount due${typeof body.due === 'number' ? ` (GHS ${body.due.toFixed(2)})` : ''}.`;
-  if (code === 'bad_transition') return 'That order has already moved on and cannot be changed this way.';
+  if (code === 'bad_transition') return 'That has already moved on and cannot be changed this way. Refresh the page.';
   const named: Record<string, string> = {
     sku_taken: 'That SKU is already used by another product. SKUs must be unique.',
     m2_needs_box: 'Square metres per box only applies to products sold by the box.',
@@ -30,6 +30,11 @@ export function describeError(status: number, body: any, nameOf: (id: string) =>
     credit_exceeds_invoice: 'You cannot return more than was sold on that line.',
     bad_credit_line: 'One of the return lines is not valid.',
     refund_exceeds_credit: 'You can only refund money the customer has overpaid after the credit note.',
+    site_address_required: 'Enter the site address. This customer has none saved.',
+    invoice_not_found: 'That invoice was not found or has been cancelled.',
+    invoice_customer_mismatch: 'That invoice belongs to a different customer.',
+    assignee_not_available: 'That person cannot be assigned (disabled, or kitchen staff).',
+    job_closed: 'This job is finished or cancelled, so it cannot be changed. Create a new job.',
     business_not_set_up: 'This business has not been set up yet.',
   };
   if (code && named[code]) return named[code];
