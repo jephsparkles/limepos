@@ -13,3 +13,20 @@ describe('documents maths', () => {
     expect(statusAfterPayment(100, 0)).toBe('unpaid'); expect(statusAfterPayment(100, 40)).toBe('part_paid'); expect(statusAfterPayment(100, 100)).toBe('paid'); expect(balanceOf(100, 40.5)).toBe(59.5);
   });
 });
+
+import { settle, isOverdue } from './documents';
+describe('settle', () => {
+  const pay = (a: number) => ({ id: 'x', amount: a, method: 'cash' as const, at: '', by: '', byName: '' });
+  it('credit note lowers what is owed; overpayment becomes refundable', () => {
+    expect(settle({ total: 100, status: 'unpaid', payments: [pay(100)], credits: [{ amount: 40 } as never] })).toMatchObject({ credited: 40, paid: 100, balance: 0, refundable: 40, status: 'paid' });
+  });
+  it('refund brings money back to what is owed', () => {
+    expect(settle({ total: 100, status: 'paid', payments: [pay(100)], credits: [{ amount: 40 } as never], refunds: [pay(40)] })).toMatchObject({ paid: 60, refundable: 0, balance: 0, status: 'paid' });
+  });
+  it('fully credited unpaid invoice is credited; void stays void', () => {
+    expect(settle({ total: 100, status: 'unpaid', payments: [], credits: [{ amount: 100 } as never] }).status).toBe('credited'); expect(settle({ total: 100, status: 'void', payments: [] }).status).toBe('void');
+  });
+  it('overdue only when past due with a balance', () => {
+    expect(isOverdue({ kind: 'invoice', status: 'unpaid', balance: 5, dueAt: '2026-12-01' }, '2026-12-16')).toBe(true); expect(isOverdue({ kind: 'invoice', status: 'paid', balance: 0, dueAt: '2026-12-01' }, '2026-12-16')).toBe(false); expect(isOverdue({ kind: 'invoice', status: 'unpaid', balance: 5, dueAt: '2026-12-16' }, '2026-12-16')).toBe(false);
+  });
+});

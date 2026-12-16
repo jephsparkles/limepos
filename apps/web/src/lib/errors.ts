@@ -26,6 +26,10 @@ export function describeError(status: number, body: any, nameOf: (id: string) =>
     has_payments: 'This invoice already has payments, so it cannot be cancelled.',
     already_invoiced: 'This quote has already been turned into an invoice.',
     bad_date: 'Dates must look like 2026-12-31.',
+    not_creditable: 'This invoice cannot be credited (it is cancelled or already fully credited).',
+    credit_exceeds_invoice: 'You cannot return more than was sold on that line.',
+    bad_credit_line: 'One of the return lines is not valid.',
+    refund_exceeds_credit: 'You can only refund money the customer has overpaid after the credit note.',
     business_not_set_up: 'This business has not been set up yet.',
   };
   if (code && named[code]) return named[code];

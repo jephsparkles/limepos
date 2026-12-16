@@ -74,3 +74,40 @@ describe('invoices, deposits and balances', () => {
     expect((await call('get', '/documents', 'Bearer dev:z:z:owner:other')).body).toHaveLength(0);
   });
 });
+
+describe('returns, credit notes and refunds', () => {
+  const paidInvoice = async (qty = 4, pay = 851) => {
+    const inv = (await call('post', '/documents', att, { kind: 'invoice', customerId: cust.id, lines: [{ productId: tile.id, qty }] })).body;
+    await call('post', `/documents/${inv.id}/payments`, att, { amount: pay, method: 'cash' }); return inv;
+  };
+  it('credit note for 1 of 4 boxes: amount includes VAT, stock returns, refundable shows what was overpaid', async () => {
+    const inv = await paidInvoice();
+    const c = await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 1 }], restock: true, reason: 'wrong shade' });
+    expect(c.status).toBe(201); expect(c.body.credits[0]).toMatchObject({ number: 'CRN-0001', amount: 212.75, restock: true }); expect(c.body).toMatchObject({ credited: 212.75, refundable: 212.75, balance: 0, status: 'paid' });
+    expect((await call('get', '/products', owner)).body[0].stock).toBe(7);   // 10 - 4 + 1
+  });
+  it('damaged goods are not restocked', async () => {
+    const inv = await paidInvoice(); await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 2 }], restock: false });
+    expect((await call('get', '/products', owner)).body[0].stock).toBe(6);
+  });
+  it('cannot credit more than was sold, in total; attendants cannot credit', async () => {
+    const inv = await paidInvoice(); expect((await call('post', `/documents/${inv.id}/credits`, att, { lines: [{ index: 0, qty: 1 }], restock: true })).status).toBe(403);
+    await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 3 }], restock: true });
+    const r = await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 2 }], restock: true }); expect(r.body).toMatchObject({ error: 'credit_exceeds_invoice', left: 1 });
+    expect((await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 9, qty: 1 }], restock: true })).body.error).toBe('bad_credit_line');
+  });
+  it('refund is limited to the overpaid amount, is retry-safe, and settles the invoice', async () => {
+    const inv = await paidInvoice(); await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 1 }], restock: true });
+    expect((await call('post', `/documents/${inv.id}/refunds`, owner, { amount: 300, method: 'cash' })).body).toMatchObject({ error: 'refund_exceeds_credit', refundable: 212.75 });
+    expect((await call('post', `/documents/${inv.id}/refunds`, att, { amount: 10, method: 'cash' })).status).toBe(403);
+    const ref = { clientRef: 'refund-12345678', amount: 212.75, method: 'momo', reference: 'MP5551234' };
+    await call('post', `/documents/${inv.id}/refunds`, owner, ref); const again = await call('post', `/documents/${inv.id}/refunds`, owner, ref);
+    expect(again.body).toMatchObject({ paid: 638.25, refundable: 0, status: 'paid' }); expect(again.body.refunds).toHaveLength(1);
+  });
+  it('credit for an unpaid invoice just lowers the balance; credit for everything marks it credited', async () => {
+    const inv = (await call('post', '/documents', att, { kind: 'invoice', customerId: cust.id, lines: [{ productId: tile.id, qty: 2 }] })).body;
+    expect((await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 1 }], restock: true })).body).toMatchObject({ balance: 212.75, status: 'unpaid' });
+    expect((await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 1 }], restock: true })).body).toMatchObject({ balance: 0, status: 'credited' });
+    expect((await call('post', `/documents/${inv.id}/payments`, att, { amount: 1, method: 'cash' })).body.error).toBe('not_payable');
+  });
+});

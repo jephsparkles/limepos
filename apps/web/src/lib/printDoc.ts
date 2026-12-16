@@ -1,13 +1,15 @@
 import { fmtGHS, type Business, type Doc } from '@limepos/shared';
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const day = (iso?: string) => iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
-const LABEL: Record<Doc['status'], string> = { open: 'OPEN', accepted: 'ACCEPTED', void: 'CANCELLED', unpaid: 'UNPAID', part_paid: 'PART PAID', paid: 'PAID' };
+const LABEL: Record<Doc['status'], string> = { open: 'OPEN', accepted: 'ACCEPTED', credited: 'CREDITED', void: 'CANCELLED', unpaid: 'UNPAID', part_paid: 'PART PAID', paid: 'PAID' };
 
 /** A self-contained printable page. Everything is escaped: names and notes come from users. */
 export function docHtml(d: Doc, b: Business): string {
   const title = d.kind === 'quote' ? 'QUOTE' : 'INVOICE';
   const rows = d.lines.map(l => `<tr><td>${esc(l.description)}</td><td class="n">${l.qty}${l.unit && l.unit !== 'each' ? ' ' + esc(l.unit) : ''}</td><td class="n">${l.unitPrice.toFixed(2)}</td><td class="n">${l.lineTotal.toFixed(2)}</td></tr>`).join('');
   const taxes = d.taxes.map(t => `<tr><td>${esc(t.name)} (${t.rate}%)</td><td class="n">${t.amount.toFixed(2)}</td></tr>`).join('');
+  const creds = (d.credits ?? []).map(c => `<tr><td>Credit note ${esc(c.number)}${c.reason ? ' · ' + esc(c.reason) : ''}</td><td class="n">−${c.amount.toFixed(2)}</td></tr>`).join('');
+  const refs = (d.refunds ?? []).map(p => `<tr><td>Refund ${day(p.at)} · ${esc(p.method)}</td><td class="n">−${p.amount.toFixed(2)}</td></tr>`).join('');
   const pays = d.payments.map(p => `<tr><td>${day(p.at)} · ${esc(p.method)}${p.reference ? ' · ' + esc(p.reference) : ''}</td><td class="n">${p.amount.toFixed(2)}</td></tr>`).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.number)} · ${esc(b.name)}</title><style>
   body{font:13px/1.45 Arial,sans-serif;color:#1A1F0E;margin:0;padding:32px;max-width:780px;margin:auto}h1{font-size:26px;margin:0;color:#4F6B0A}
@@ -21,7 +23,7 @@ export function docHtml(d: Doc, b: Business): string {
   <div style="text-align:right" class="biz">Date: ${day(d.issuedAt)}${d.dueAt ? `<br>Due: ${esc(d.dueAt)}` : ''}${d.validUntil ? `<br>Valid until: ${esc(d.validUntil)}` : ''}</div></div>
   <table><thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
   <table class="tot"><tr><td>Subtotal</td><td class="n">${d.subtotal.toFixed(2)}</td></tr>${taxes}<tr class="grand"><td>Total</td><td class="n">${fmtGHS(d.total)}</td></tr>
-  ${d.kind === 'invoice' ? `${pays}<tr><td>Paid</td><td class="n">${d.paid.toFixed(2)}</td></tr><tr class="grand"><td>Balance due</td><td class="n">${fmtGHS(d.balance)}</td></tr>` : ''}</table>
+  ${d.kind === 'invoice' ? `${creds}${pays}${refs}<tr><td>Paid</td><td class="n">${d.paid.toFixed(2)}</td></tr><tr class="grand"><td>Balance due</td><td class="n">${fmtGHS(d.balance)}</td></tr>` : ''}</table>
   ${d.notes ? `<p><b>Notes</b><br>${esc(d.notes)}</p>` : ''}
   <div class="foot">${b.paymentInfo ? `<b>How to pay:</b> ${esc(b.paymentInfo)}<br>` : ''}${d.kind === 'quote' ? 'This quote is not an invoice. Prices are subject to stock availability.' : 'Thank you for your business.'}</div>
   <script>addEventListener('load',()=>setTimeout(()=>print(),200))</script></body></html>`;

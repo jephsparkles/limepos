@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { balanceOf, computeTotals, lineTotal, nextDocNumber, statusAfterPayment, toPesewas, fromPesewas, type Doc, type DocLine, type Product, type StockMove } from '@limepos/shared';
+import { computeTotals, lineTotal, nextCreditNumber, nextDocNumber, settle, toPesewas, fromPesewas, type Doc, type DocCredit, type DocLine, type Product, type StockMove } from '@limepos/shared';
 import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
@@ -79,21 +79,55 @@ export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
   app.post('/documents/:id/payments', auth, require_('payment:record'), async (q, r) => {
     const s = q.session!; const p = paySchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
     const d = await repo.getDocument(s.businessId, q.params.id); if (!d) return r.status(404).json({ error: 'not_found' });
-    if (d.kind !== 'invoice' || d.status === 'void' || d.status === 'paid') return r.status(409).json({ error: 'not_payable' });
+    if (d.kind !== 'invoice' || d.status === 'void' || d.status === 'paid' || d.status === 'credited') return r.status(409).json({ error: 'not_payable' });
     if (p.data.method !== 'cash' && (p.data.reference?.length ?? 0) < 4) return r.status(400).json({ error: 'reference_required' });
     if (p.data.clientRef && d.payments.some(x => x.id === p.data.clientRef)) return r.status(200).json(d);   // retry of the same payment
     if (toPesewas(p.data.amount) > toPesewas(d.balance)) return r.status(409).json({ error: 'overpayment', due: d.balance });
     d.payments.push({ id: p.data.clientRef ?? randomUUID(), amount: p.data.amount, method: p.data.method, reference: p.data.reference, at: now().toISOString(), by: s.uid, byName: s.name });
-    d.paid = fromPesewas(d.payments.reduce((t, x) => t + toPesewas(x.amount), 0)); d.balance = balanceOf(d.total, d.paid); d.status = statusAfterPayment(d.total, d.paid);
+    Object.assign(d, settle(d));
     await repo.saveDocument(s.businessId, d); r.status(201).json(d);
   });
 
   app.post('/documents/:id/void', auth, require_('doc:void'), async (q, r) => {
     const s = q.session!; const d = await repo.getDocument(s.businessId, q.params.id); if (!d) return r.status(404).json({ error: 'not_found' });
     if (d.status === 'void') return r.json(d);
-    if (d.payments.length) return r.status(409).json({ error: 'has_payments' });   // refund first; money records are never erased
+    if (d.payments.length || d.credits?.length) return r.status(409).json({ error: 'has_payments' });   // refund first; money records are never erased
     if (d.kind === 'quote' && d.status === 'accepted') return r.status(409).json({ error: 'already_invoiced' });
     if (d.kind === 'invoice') { const products = new Map((await repo.listProducts(s.businessId)).map(p => [p.id, p])); await reserveStock(s.businessId, d.lines.filter(l => products.has(l.productId ?? '')), products, s.uid, `void ${d.number}`, 1); }
     d.status = 'void'; d.voidedAt = now().toISOString(); await repo.saveDocument(s.businessId, d); r.json(d);
+  });
+
+  // Returns: a credit note lowers what the customer owes. Stock goes back only if the goods are fit to resell.
+  const creditSchema = z.object({ lines: z.array(z.object({ index: z.number().int().min(0), qty: z.number().positive() })).min(1).max(100), restock: z.boolean(), reason: z.string().trim().max(200).optional() });
+  app.post('/documents/:id/credits', auth, require_('doc:credit'), async (q, r) => {
+    const s = q.session!; const p = creditSchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
+    const d = await repo.getDocument(s.businessId, q.params.id); if (!d) return r.status(404).json({ error: 'not_found' });
+    if (d.kind !== 'invoice' || d.status === 'void' || d.status === 'credited') return r.status(409).json({ error: 'not_creditable' });
+    const already = new Map<number, number>(); for (const c of d.credits ?? []) for (const l of c.lines) already.set(l.index, (already.get(l.index) ?? 0) + l.qty);
+    const seen = new Set<number>(); const lines: DocCredit['lines'] = [];
+    for (const l of p.data.lines) {
+      const orig = d.lines[l.index]; if (!orig || seen.has(l.index)) return r.status(400).json({ error: 'bad_credit_line' }); seen.add(l.index);
+      const left = orig.qty - (already.get(l.index) ?? 0); if (l.qty > left + 1e-9) return r.status(409).json({ error: 'credit_exceeds_invoice', index: l.index, left });
+      lines.push({ index: l.index, description: orig.description, qty: l.qty, unitPrice: orig.unitPrice });
+    }
+    const t = computeTotals(lines, d.taxes.map(x => ({ name: x.name, rate: x.rate })));
+    const all = await repo.listDocuments(s.businessId);
+    const credit: DocCredit = { id: randomUUID(), number: nextCreditNumber(all.flatMap(x => (x.credits ?? []).map(c => c.number))), at: now().toISOString(), by: s.uid, byName: s.name, reason: p.data.reason, restock: p.data.restock, lines, subtotal: t.subtotal, taxes: t.taxes, amount: t.total };
+    if (p.data.restock) {
+      const products = new Map((await repo.listProducts(s.businessId)).map(x => [x.id, x]));
+      await reserveStock(s.businessId, lines.map(l => ({ ...d.lines[l.index], qty: l.qty })).filter(l => products.has(l.productId ?? '')), products, s.uid, `return ${credit.number}`, 1);
+    }
+    d.credits = [...(d.credits ?? []), credit]; Object.assign(d, settle(d)); await repo.saveDocument(s.businessId, d); r.status(201).json(d);
+  });
+
+  // Refund money back to the customer. Only what has been overpaid after credit notes can be refunded.
+  app.post('/documents/:id/refunds', auth, require_('payment:refund'), async (q, r) => {
+    const s = q.session!; const p = paySchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
+    const d = await repo.getDocument(s.businessId, q.params.id); if (!d) return r.status(404).json({ error: 'not_found' });
+    if (p.data.method !== 'cash' && (p.data.reference?.length ?? 0) < 4) return r.status(400).json({ error: 'reference_required' });
+    d.refunds ??= []; if (p.data.clientRef && d.refunds.some(x => x.id === p.data.clientRef)) return r.status(200).json(d);
+    Object.assign(d, settle(d)); if (toPesewas(p.data.amount) > toPesewas(d.refundable ?? 0)) return r.status(409).json({ error: 'refund_exceeds_credit', refundable: d.refundable });
+    d.refunds.push({ id: p.data.clientRef ?? randomUUID(), amount: p.data.amount, method: p.data.method, reference: p.data.reference, at: now().toISOString(), by: s.uid, byName: s.name });
+    Object.assign(d, settle(d)); await repo.saveDocument(s.businessId, d); r.status(201).json(d);
   });
 }
