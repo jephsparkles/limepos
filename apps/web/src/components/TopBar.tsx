@@ -8,7 +8,7 @@ import { tabsFor, type Tab } from '../lib/tabs';
 /** Jump-to search: screens first, then products and customers. Ctrl/Cmd+K focuses it. */
 export function GlobalSearch({ me, modules, go }: { me: Session; modules: Module[]; go: (t: Tab) => void }) {
   const [q, setQ] = useState(''); const [open, setOpen] = useState(false); const [cust, setCust] = useState<Customer[]>([]); const box = useRef<HTMLInputElement>(null); const wrap = useRef<HTMLDivElement>(null);
-  const tabs = tabsFor(me.role, modules); const term = q.trim().toLowerCase();
+  const tabs = tabsFor(me.role, modules, me.grants); const term = q.trim().toLowerCase();
   const prods = useMemo<Product[]>(() => (term.length >= 2 && tabs.some(t => t.id === 'products') ? readCatalogue().filter(p => [p.name, p.sku, p.group, p.size, p.finish].some(v => v?.toLowerCase().includes(term))).slice(0, 4) : []), [term, tabs.length]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); box.current?.focus(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
   useEffect(() => { const a = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); }; document.addEventListener('mousedown', a); return () => document.removeEventListener('mousedown', a); }, []);

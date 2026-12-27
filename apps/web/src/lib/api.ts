@@ -1,4 +1,4 @@
-import type { Overview, Expense, Financials, PurchaseOrder, Supplier, Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
+import type { Overview, StockReport, Grant, Expense, Financials, PurchaseOrder, Supplier, Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
 import { flush, type Job, type SendResult } from './outbox';
 import { submitSale } from './sale';
 import { cachedName } from './catalogue';
@@ -14,7 +14,7 @@ const json = async <T,>(r: Response): Promise<T> => { if (!r.ok) throw Object.as
 const send = async (path: string, body: unknown): Promise<SendResult> => { const r = await call('POST', path, body); return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }; };
 
 const req = async <T,>(method: string, path: string, body?: unknown) => json<T>(await call(method, path, body));
-export interface BizInfo { business: Business; modules: Module[] }
+export interface BizInfo { business: Business; modules: Module[]; grants?: Grant[] }
 export type ProductInput = Partial<Omit<Product, 'id'>> & { reason?: string };
 export type ImportSummary = Pick<ImportPlan, 'errors' | 'warnings'> & { creates: number; updates: number };
 
@@ -34,7 +34,7 @@ export const api = {
   addSupplier: (b: Partial<Supplier>) => req<Supplier>('POST', '/suppliers', b),
   editSupplier: (id: string, b: Partial<Supplier>) => req<Supplier>('PATCH', `/suppliers/${id}`, b),
   pos: () => req<PurchaseOrder[]>('GET', '/purchase-orders'),
-  createPo: (b: { supplierId: string; lines: { productId?: string; description?: string; qty: number; unitCost: number }[]; otherCharges?: number; expectedDate?: string; notes?: string }) => req<PurchaseOrder>('POST', '/purchase-orders', b),
+  createPo: (b: { supplierId: string; sourcing?: 'local' | 'foreign'; currency?: string; fxRate?: number; freight?: number; duty?: number; clearing?: number; shipRef?: string; lines: { productId?: string; description?: string; qty: number; unitCost: number }[]; otherCharges?: number; expectedDate?: string; notes?: string }) => req<PurchaseOrder>('POST', '/purchase-orders', b),
   receivePo: (id: string, b: { clientRef: string; lines: { index: number; qty: number }[]; location?: 'warehouse' | 'showroom'; note?: string }) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/receive`, b),
   payPo: (id: string, b: { clientRef: string; amount: number; method: string; reference?: string }) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/payments`, b),
   cancelPo: (id: string) => req<PurchaseOrder>('POST', `/purchase-orders/${id}/cancel`),
@@ -57,6 +57,8 @@ export const api = {
   customer: (id: string) => req<{ customer: Customer; orders: Order[]; totals: { orders: number; spent: number } }>('GET', `/customers/${id}`),
   addCustomer: (c: Partial<Customer>) => req<Customer>('POST', '/customers', c),
   editCustomer: (id: string, c: Partial<Customer>) => req<Customer>('PATCH', `/customers/${id}`, c),
+  setGrants: (uid: string, grants: Grant[]) => req<StaffMember>('PUT', `/staff/${uid}/grants`, { grants }),
+  stockReport: () => req<StockReport>('GET', '/reports/stock'),
   staff: () => req<StaffMember[]>('GET', '/staff'),
   addStaff: (s: { name: string; email: string; role: string }) => req<{ staff: StaffMember; resetLink: string }>('POST', '/staff', s),
   editStaff: (uid: string, s: { name?: string; role?: string; disabled?: boolean }) => req<StaffMember>('PATCH', `/staff/${uid}`, s),

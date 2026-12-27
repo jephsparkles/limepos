@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import { can, type Permission, type Role, type Session } from '@limepos/shared';
+import { can, canWithGrants, type Grant, type Permission, type Role, type Session } from '@limepos/shared';
 export interface Identity { uid: string; name: string; email?: string; role?: Role; businessId?: string }
 declare module 'express-serve-static-core' { interface Request { session?: Session; identity?: Identity } }
 /** Like Verifier, but also accepts a signed-in user who has no business yet (needed for signup). */
@@ -36,3 +36,10 @@ export const authenticate = (verifier: Verifier) => async (req: Request, res: Re
 };
 export const require_ = (p: Permission) => (req: Request, res: Response, next: NextFunction) =>
   req.session && can(req.session.role, p) ? next() : res.status(403).json({ error: 'forbidden', needs: p });
+
+/** Like require_, but an attendant also passes when management has switched on a grant that covers this permission. The grant is read fresh from the staff record, so switching it off takes effect at once. */
+export const requireOrGrant = (p: Permission, grantsOf: (s: Session) => Promise<readonly Grant[] | undefined>) => async (req: Request, res: Response, next: NextFunction) => {
+  const s = req.session; if (!s) return res.status(401).json({ error: 'unauthenticated' });
+  if (can(s.role, p) || (s.role === 'attendant' && canWithGrants(s.role, await grantsOf(s), p))) return next();
+  res.status(403).json({ error: 'forbidden', needs: p });
+};

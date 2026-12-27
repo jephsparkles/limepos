@@ -23,7 +23,7 @@ export interface Product {
 export interface TaxRate { name: string; rate: number }   // rate in percent, e.g. 15
 export interface Business { id: string; name: string; type: BusinessType; phone?: string; address?: string; email?: string; tin?: string; paymentInfo?: string; taxes?: TaxRate[]; logo?: string; brandColor?: string; createdAt: string; ownerUid?: string }
 export interface Customer { id: string; name: string; kind: CustomerKind; phone?: string; email?: string; address?: string; notes?: string; createdAt: string; createdBy: string }
-export interface StaffMember { uid: string; name: string; email: string; role: Role; disabled: boolean; createdAt: string }
+export interface StaffMember { uid: string; name: string; email: string; role: Role; disabled: boolean; grants?: Grant[]; createdAt: string }
 /** Append-only record of stock changes that are not sales. */
 export interface StockMove { id: string; productId: string; kind: 'transfer' | 'import' | 'adjust' | 'receive'; location?: 'showroom' | 'warehouse'; qty: number; note?: string; by: string; at: string }
 export interface OrderItem { productId: string; name: string; qty: number; unitPrice: number; note?: string }
@@ -42,4 +42,6 @@ export interface PaymentEntry {
   amount: number; reference?: string; recordedBy: string; at: string; clientRef: string;
 }
 export interface IssueFlag { id: string; orderId: string; type: 'delay' | 'complaint' | 'void'; note: string; attendantId: string; at: string }
-export interface Session { uid: string; businessId: string; name: string; role: Role }
+/** Extra things management can switch on for a staff member. 'invoicing' lets an attendant create quotes and invoices and take payments on them. */
+export type Grant = 'invoicing';
+export interface Session { uid: string; businessId: string; name: string; role: Role; grants?: Grant[] }

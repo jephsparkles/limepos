@@ -1,13 +1,15 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { averageCost, modulesFor, nextPoNumber, poBalance, poLineTotal, poStatusFor, poTotal, toPesewas, type POLine, type PurchaseOrder, type StockMove, type Supplier } from '@limepos/shared';
+import { CURRENCIES, averageCost, modulesFor, nextPoNumber, poBalance, poCompute, poStatusFor, toPesewas, type POLine, type PurchaseOrder, type StockMove, type Supplier } from '@limepos/shared';
 import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
 const supplierSchema = z.object({ name: z.string().trim().min(1).max(120), contact: z.string().trim().max(80).optional(), phone: z.string().trim().max(30).optional(), email: z.string().trim().email().max(120).optional().or(z.literal('')), address: z.string().trim().max(300).optional(), notes: z.string().trim().max(1000).optional() });
 const lineSchema = z.object({ productId: z.string().max(80).optional(), description: z.string().trim().min(1).max(200).optional(), qty: z.number().positive().max(1_000_000), unitCost: z.number().nonnegative().max(10_000_000) });
-const poSchema = z.object({ supplierId: z.string().min(1).max(80), lines: z.array(lineSchema).min(1).max(100), otherCharges: z.number().nonnegative().max(10_000_000).optional(), expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), notes: z.string().trim().max(1000).optional() });
+const money = z.number().nonnegative().max(10_000_000);
+const poSchema = z.object({ supplierId: z.string().min(1).max(80), sourcing: z.enum(['local', 'foreign']).default('local'), lines: z.array(lineSchema).min(1).max(100), otherCharges: money.optional(),
+  currency: z.enum(CURRENCIES).optional(), fxRate: z.number().positive().max(100_000).optional(), freight: money.optional(), duty: money.optional(), clearing: money.optional(), shipRef: z.string().trim().max(80).optional(), expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), notes: z.string().trim().max(1000).optional() });
 const receiveSchema = z.object({ clientRef: z.string().min(8).max(80).optional(), location: z.enum(['warehouse', 'showroom']).optional(), note: z.string().trim().max(300).optional(), lines: z.array(z.object({ index: z.number().int().min(0), qty: z.number().positive() })).min(1).max(100) });
 const paySchema = z.object({ clientRef: z.string().min(8).max(80).optional(), amount: z.number().positive(), method: z.enum(['cash', 'momo', 'card']), reference: z.string().trim().max(80).optional() });
 
@@ -38,10 +40,15 @@ export function registerPurchasing(app: Express, { repo, now, auth }: Ctx) {
     for (const l of p.data.lines) {
       const prod = l.productId ? products.get(l.productId) : undefined; if (l.productId && !prod) return r.status(409).json({ error: 'unknown_product', productId: l.productId });
       const description = l.description ?? (prod ? [prod.name, prod.size, prod.finish].filter(Boolean).join(' ') : undefined); if (!description) return r.status(400).json({ error: 'line_needs_price_and_description' });
-      lines.push({ productId: prod?.id, description, qty: l.qty, unitCost: l.unitCost, received: 0, lineTotal: poLineTotal(l.qty, l.unitCost) });
+      lines.push({ productId: prod?.id, description, qty: l.qty, unitCost: l.unitCost, received: 0, lineTotal: 0 });
     }
-    const total = poTotal(lines, p.data.otherCharges);
-    const po: PurchaseOrder = { id: randomUUID(), number: nextPoNumber((await repo.listPurchaseOrders(s.businessId)).map(x => x.number)), status: 'ordered', supplierId: sup.id, supplierName: sup.name, lines, otherCharges: p.data.otherCharges ?? 0, total, paid: 0, balance: total,
+    const foreign = p.data.sourcing === 'foreign';
+    if (foreign && (!p.data.currency || !p.data.fxRate)) return r.status(400).json({ error: 'foreign_needs_currency_and_rate' });
+    const terms = foreign ? { currency: p.data.currency!, fxRate: p.data.fxRate!, freight: p.data.freight ?? 0, duty: p.data.duty ?? 0, clearing: p.data.clearing ?? 0, shipRef: p.data.shipRef || undefined } : undefined;
+    const calc = poCompute({ lines: lines.map(l => ({ qty: l.qty, unitCost: l.unitCost })), fxRate: terms?.fxRate, otherCharges: p.data.otherCharges, freight: terms?.freight, duty: terms?.duty, clearing: terms?.clearing });
+    lines.forEach((l, k) => { l.lineTotal = calc.lines[k].lineTotal; l.unitLanded = calc.lines[k].unitLanded; });
+    const total = calc.total;
+    const po: PurchaseOrder = { id: randomUUID(), number: nextPoNumber((await repo.listPurchaseOrders(s.businessId)).map(x => x.number)), status: 'ordered', supplierId: sup.id, supplierName: sup.name, sourcing: p.data.sourcing, foreign: terms, lines, otherCharges: p.data.otherCharges ?? 0, total, paid: 0, balance: total,
       expectedDate: p.data.expectedDate, notes: p.data.notes, receipts: [], payments: [], createdAt: now().toISOString(), createdBy: s.uid, createdByName: s.name };
     await repo.savePurchaseOrder(s.businessId, po); r.status(201).json(po);
   });
@@ -63,10 +70,10 @@ export function registerPurchasing(app: Express, { repo, now, auth }: Ctx) {
     for (const l of p.data.lines) {
       const line = po.lines[l.index]; line.received += l.qty; const prod = line.productId ? products.get(line.productId) : undefined; if (!prod) continue;
       if (prod.trackStock) {
-        prod.costPrice = averageCost(prod.stock + (prod.warehouseStock ?? 0), prod.costPrice, l.qty, line.unitCost);
+        prod.costPrice = averageCost(prod.stock + (prod.warehouseStock ?? 0), prod.costPrice, l.qty, line.unitLanded ?? line.unitCost);   // landed cost: goods plus freight, duty and other charges
         if (location === 'warehouse') prod.warehouseStock = (prod.warehouseStock ?? 0) + l.qty; else prod.stock += l.qty;
         moves.push({ id: randomUUID(), productId: prod.id, kind: 'receive', location, qty: l.qty, note: po.number, by: s.uid, at: now().toISOString() });
-      } else prod.costPrice = line.unitCost;
+      } else prod.costPrice = line.unitLanded ?? line.unitCost;
       await repo.saveProduct(s.businessId, prod);
     }
     if (moves.length) await repo.appendStockMoves(s.businessId, moves);

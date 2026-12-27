@@ -2,7 +2,7 @@ import type { Express } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { computeTotals, lineTotal, nextCreditNumber, nextDocNumber, settle, toPesewas, fromPesewas, type Doc, type DocCredit, type DocLine, type Product, type StockMove } from '@limepos/shared';
-import { require_ } from '../auth';
+import { require_, requireOrGrant } from '../auth';
 import type { Ctx } from './ctx';
 
 const lineSchema = z.object({ productId: z.string().max(80).optional(), description: z.string().trim().min(1).max(200).optional(), qty: z.number().positive().max(100000), unitPrice: z.number().nonnegative().max(10_000_000).optional() });
@@ -11,6 +11,8 @@ const paySchema = z.object({ clientRef: z.string().min(8).max(80).optional(), am
 const dateOk = (d?: string) => !d || /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
+  // Quotes and invoices are for management. An attendant gets in only when management has granted 'invoicing' on their staff record.
+  const docAccess = (p: 'doc:read' | 'doc:write') => requireOrGrant(p, async s => { const m = await repo.getStaff(s.businessId, s.uid); return m && !m.disabled ? m.grants : undefined; });
   const stockMove = (productId: string, qty: number, by: string, note: string): StockMove => ({ id: randomUUID(), productId, kind: 'adjust', location: 'showroom', qty, note, by, at: now().toISOString() });
 
   /** Builds priced lines. Catalogue products default to their current price; free-text lines need a description and price. */
@@ -50,13 +52,13 @@ export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
     await repo.saveDocument(biz, doc); return doc;
   }
 
-  app.get('/documents', auth, require_('doc:read'), async (q, r) => {
+  app.get('/documents', auth, docAccess('doc:read'), async (q, r) => {
     const kind = q.query.kind, status = q.query.status, cust = q.query.customerId;
     r.json((await repo.listDocuments(q.session!.businessId)).filter(d => (!kind || d.kind === kind) && (!status || d.status === status) && (!cust || d.customerId === cust)).sort((a, b) => b.issuedAt.localeCompare(a.issuedAt)).map(({ payments, ...x }) => ({ ...x, paymentCount: payments.length })));
   });
-  app.get('/documents/:id', auth, require_('doc:read'), async (q, r) => { const d = await repo.getDocument(q.session!.businessId, q.params.id); d ? r.json(d) : r.status(404).json({ error: 'not_found' }); });
+  app.get('/documents/:id', auth, docAccess('doc:read'), async (q, r) => { const d = await repo.getDocument(q.session!.businessId, q.params.id); d ? r.json(d) : r.status(404).json({ error: 'not_found' }); });
 
-  app.post('/documents', auth, require_('doc:write'), async (q, r) => {
+  app.post('/documents', auth, docAccess('doc:write'), async (q, r) => {
     const s = q.session!; const p = createSchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
     if (!dateOk(p.data.dueAt) || !dateOk(p.data.validUntil)) return r.status(400).json({ error: 'bad_date' });
     const b = await buildLines(s.businessId, p.data.lines); if ('error' in b) return r.status(409).json(b);
@@ -65,7 +67,7 @@ export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
   });
 
   // Accepting a quote creates the invoice from it. Prices are kept as quoted.
-  app.post('/documents/:id/convert', auth, require_('doc:write'), async (q, r) => {
+  app.post('/documents/:id/convert', auth, docAccess('doc:write'), async (q, r) => {
     const s = q.session!; const quote = await repo.getDocument(s.businessId, q.params.id);
     if (!quote) return r.status(404).json({ error: 'not_found' });
     if (quote.kind !== 'quote' || quote.status !== 'open') return r.status(409).json({ error: 'not_convertible' });
@@ -76,7 +78,7 @@ export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
     r.status(201).json(inv);
   });
 
-  app.post('/documents/:id/payments', auth, require_('payment:record'), async (q, r) => {
+  app.post('/documents/:id/payments', auth, require_('payment:record'), docAccess('doc:write'), async (q, r) => {
     const s = q.session!; const p = paySchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
     const d = await repo.getDocument(s.businessId, q.params.id); if (!d) return r.status(404).json({ error: 'not_found' });
     if (d.kind !== 'invoice' || d.status === 'void' || d.status === 'paid' || d.status === 'credited') return r.status(409).json({ error: 'not_payable' });

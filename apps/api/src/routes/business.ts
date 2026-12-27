@@ -15,7 +15,8 @@ const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]
 export function registerBusiness(app: Express, { repo, now, auth, authAdmin, identity }: Ctx) {
   app.get('/business', auth, async (q, r) => {
     const b = await repo.getBusiness(q.session!.businessId); if (!b) return r.status(404).json({ error: 'business_not_set_up' });
-    r.json({ business: b, modules: modulesFor(b.type) });
+    const me = await repo.getStaff(q.session!.businessId, q.session!.uid);
+    r.json({ business: b, modules: modulesFor(b.type), grants: me && !me.disabled ? me.grants ?? [] : [] });
   });
   // Creates or updates the business record for the caller's business (an owner finishing setup, or changing details).
   app.put('/business', auth, require_('business:write'), async (q, r) => {

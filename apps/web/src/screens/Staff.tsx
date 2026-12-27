@@ -16,7 +16,8 @@ export function Staff({ me, modules }: { me: Session; modules: Module[] }) {
   return (
     <div className="page">
       <div className="row"><h2 className="display" style={{ margin: 0 }}>Staff</h2>{canManage && <button className="btn small" onClick={() => setAdding(true)}>Add staff member</button>}</div>
-      {!canManage && <p className="hint">Only the owner can add or change staff.</p>}
+      {!canManage && <p className="hint">Only the owner can add or change staff. You can allow an attendant to make quotes and invoices below.</p>}
+      <p className="hint" style={{ margin: 0 }}>Quotes and invoices are for management. Tick the box beside an attendant to let them create quotes and invoices and take payments on them. They still cannot cancel invoices or give credit notes and refunds.</p>
       {err && <div className="msg err" role="alert">{err}</div>}
       {link && (
         <div className="msg ok" role="status">
@@ -28,10 +29,11 @@ export function Staff({ me, modules }: { me: Session; modules: Module[] }) {
       {adding && <AddStaff roles={roles} onCancel={() => setAdding(false)} onAdded={(s, url) => { setAdding(false); setLink({ who: s.name, url }); setCopied(false); load(); }} />}
       {state === 'loading' && <p className="hint" role="status">Loading…</p>}
       {state === 'ok' && !list.length && <div className="empty">No staff yet. Add the people who will serve customers.</div>}
-      {list.length > 0 && <div className="card" style={{ padding: 0, overflowX: 'auto' }}><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th>{canManage && <th></th>}</tr></thead><tbody>
+      {list.length > 0 && <div className="card" style={{ padding: 0, overflowX: 'auto' }}><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Quotes &amp; invoices</th><th>Status</th>{canManage && <th></th>}</tr></thead><tbody>
         {list.map(s => { const locked = s.role === 'owner' || s.uid === me.uid; return (
           <tr key={s.uid}><td><b>{s.name}</b></td><td>{s.email}</td>
             <td>{canManage && !locked ? <select className="field" aria-label={`Role for ${s.name}`} value={s.role} onChange={e => act(() => api.editStaff(s.uid, { role: e.target.value }))}>{[...new Set([...roles, s.role])].map(r => <option key={r}>{r}</option>)}</select> : s.role}</td>
+            <td>{s.role === 'attendant' ? <label className="chk"><input type="checkbox" checked={!!s.grants?.includes('invoicing')} aria-label={`Allow ${s.name} to create quotes and invoices`} onChange={e => act(() => api.setGrants(s.uid, e.target.checked ? ['invoicing'] : []))} /> Allowed</label> : <span className="hint">{s.role === 'kitchen' ? 'Not applicable' : 'Always'}</span>}</td>
             <td>{s.disabled ? <span className="low">Disabled</span> : 'Active'}</td>
             {canManage && <td>{!locked && <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button className="btn ghost small" onClick={() => act(() => api.editStaff(s.uid, { disabled: !s.disabled }))}>{s.disabled ? 'Enable' : 'Disable'}</button>

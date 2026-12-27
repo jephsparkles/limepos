@@ -38,7 +38,7 @@ export function Dashboard({ me, modules, go }: { me: Session; modules: Module[];
     return rows.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
   }, [orders, docs]);
   const j = useMemo(() => { if (!jobs) return null; const month = todayIso().slice(0, 7); return { sched: jobs.filter(x => x.status === 'scheduled').length, going: jobs.filter(x => x.status === 'in_progress').length, done: jobs.filter(x => x.status === 'done' && (x.completedAt ?? '').startsWith(month)).length, upcoming: jobs.filter(x => (x.status === 'scheduled' || x.status === 'in_progress') && x.scheduledFor >= todayIso()).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor)).slice(0, 4) }; }, [jobs]);
-  const modTiles = navFor(me.role, modules).filter(g => !['dashboard', 'settings', 'help'].includes(g.id));
+  const modTiles = navFor(me.role, modules, me.grants).filter(g => !['dashboard', 'settings', 'help'].includes(g.id));
   const pct = (n: number, t: number) => (t ? Math.round(n / t * 100) : 0);
   const first = me.name.split(' ')[0];
 
@@ -53,7 +53,7 @@ export function Dashboard({ me, modules, go }: { me: Session; modules: Module[];
       <section className="kpis4" aria-label="Key figures">
         <Tile tone="g" icon="chart" label="Sales this month" value={o ? fmtGHS(o.monthSales) : '…'} sub={o ? `${fmtGHS(o.today.sales)} today` : ''} />
         <Tile tone="g2" icon="cart" label="Today's sales" value={o ? String(o.today.orders + o.today.invoices) : '…'} sub={o ? (delta === null ? 'No sales yesterday' : `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}% vs yesterday`) : ''} />
-        {docsOn ? <Tile tone="b" icon="doc" label="Customers owe you" value={o ? fmtGHS(o.receivables.total) : '…'} sub={o ? (o.receivables.overdueCount ? `${o.receivables.overdueCount} overdue` : 'Nothing overdue') : ''} onClick={() => go('documents')} />
+        {docsOn ? <Tile tone="b" icon="doc" label="Customer receivables" value={o ? fmtGHS(o.receivables.total) : '…'} sub={o ? (o.receivables.overdueCount ? `${o.receivables.overdueCount} overdue` : 'Nothing overdue') : ''} onClick={() => go('documents')} />
           : <Tile tone="b" icon="cook" label="Open table orders" value={o ? String(o.openTableOrders) : '…'} sub={delayed ? `${delayed} delayed` : 'All on time'} onClick={() => go('kitchen')} />}
         <Tile tone="o" icon="help" label="Needs attention" value={o ? String(alerts.length) : '…'} sub={alerts.length ? 'See the list below' : 'All clear'} />
       </section>
@@ -66,8 +66,8 @@ export function Dashboard({ me, modules, go }: { me: Session; modules: Module[];
           <div className="qa">
             {has('counter') && <button className="qb g" onClick={() => go('counter')}><Icon name="cart" size={20} />New sale</button>}
             {docsOn && <button className="qb d" onClick={() => go('documents')}><Icon name="doc" size={20} />Quote or invoice</button>}
-            {has('purchasing') && <button className="qb b" onClick={() => go('purchasing')}><Icon name="bag" size={20} />Buy from a supplier</button>}
-            {has('accounting') && <button className="qb o" onClick={() => go('accounting')}><Icon name="coins" size={20} />Record an expense</button>}
+            {has('purchasing') && <button className="qb b" onClick={() => go('purchasing')}><Icon name="bag" size={20} />Buy from supplier</button>}
+            {has('accounting') && <button className="qb o" onClick={() => go('accounting')}><Icon name="coins" size={20} />Expenses</button>}
             <button className="qb w" onClick={() => go('reports')}><Icon name="chart" size={20} />View reports</button>
           </div></section>
 

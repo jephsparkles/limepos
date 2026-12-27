@@ -10,7 +10,8 @@ let app: ReturnType<typeof createApp>; let tile: any; let cust: any;
 const call = (m: 'get' | 'post' | 'put', path: string, who: string, body?: object) => { const r = request(app)[m](path).set('Authorization', who); return body ? r.send(body) : r; };
 
 beforeEach(async () => {
-  app = createApp(new MemoryRepo(), devVerifier);
+  const repo = new MemoryRepo(); app = createApp(repo, devVerifier);
+  await repo.saveStaff('tiles', { uid: 'a1', name: 'a1', email: 'a1@x.com', role: 'attendant', disabled: false, grants: ['invoicing'], createdAt: '2026-01-01T00:00:00Z' });   // an attendant management has allowed to invoice
   await call('put', '/business', owner, { name: 'Tile Hub', type: 'showroom', taxes: [{ name: 'VAT', rate: 15 }], tin: 'C0012345678' });
   tile = (await call('post', '/products', owner, { name: 'Marble Tile', category: 'Tiles', unit: 'box', m2PerBox: 1.44, price: 185, stock: 10, warehouseStock: 50 })).body;
   cust = (await call('post', '/customers', owner, { name: 'Accra Builders', phone: '0245550101' })).body;
@@ -109,5 +110,31 @@ describe('returns, credit notes and refunds', () => {
     expect((await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 1 }], restock: true })).body).toMatchObject({ balance: 212.75, status: 'unpaid' });
     expect((await call('post', `/documents/${inv.id}/credits`, owner, { lines: [{ index: 0, qty: 1 }], restock: true })).body).toMatchObject({ balance: 0, status: 'credited' });
     expect((await call('post', `/documents/${inv.id}/payments`, att, { amount: 1, method: 'cash' })).body.error).toBe('not_payable');
+  });
+});
+
+describe('who may create quotes and invoices', () => {
+  const plain = T('a2', 'attendant'), mgr = T('m1', 'manager');
+  it('management can; an attendant cannot unless management grants it', async () => {
+    expect((await call('post', '/documents', mgr, { kind: 'quote', customerId: cust.id, lines: [{ productId: tile.id, qty: 1 }] })).status).toBe(201);
+    expect((await call('post', '/documents', plain, { kind: 'quote', customerId: cust.id, lines: [{ productId: tile.id, qty: 1 }] })).status).toBe(403);
+    expect((await call('get', '/documents', plain)).status).toBe(403);
+  });
+  it('a manager can switch invoicing on and off for an attendant, and it takes effect straight away', async () => {
+    const repo = new MemoryRepo(); app = createApp(repo, devVerifier); await call('put', '/business', owner, { name: 'Tile Hub', type: 'showroom' });
+    await repo.saveStaff('tiles', { uid: 'a2', name: 'Ama', email: 'a2@x.com', role: 'attendant', disabled: false, createdAt: '2026-01-01T00:00:00Z' });
+    expect((await call('get', '/documents', plain)).status).toBe(403);
+    expect((await call('put', '/staff/a2/grants', mgr, { grants: ['invoicing'] })).body.grants).toEqual(['invoicing']); expect((await call('get', '/documents', plain)).status).toBe(200);
+    expect((await call('get', '/business', plain)).body.grants).toEqual(['invoicing']);
+    await call('put', '/staff/a2/grants', mgr, { grants: [] }); expect((await call('get', '/documents', plain)).status).toBe(403);
+  });
+  it('a granted attendant still cannot void, credit or refund; others cannot grant', async () => {
+    expect((await call('post', '/documents/x/void', att)).status).toBe(403); expect((await call('post', '/documents/x/credits', att, {})).status).toBe(403);
+    expect((await call('put', '/staff/a1/grants', att, { grants: ['invoicing'] })).status).toBe(403); expect((await call('put', '/staff/a1/grants', kit, { grants: [] })).status).toBe(403);
+  });
+  it('grants apply only to attendants', async () => {
+    const repo = new MemoryRepo(); app = createApp(repo, devVerifier); await call('put', '/business', owner, { name: 'Tile Hub', type: 'showroom' });
+    await repo.saveStaff('tiles', { uid: 'm1', name: 'Kojo', email: 'm@x.com', role: 'manager', disabled: false, createdAt: '2026-01-01T00:00:00Z' });
+    expect((await call('put', '/staff/m1/grants', owner, { grants: ['invoicing'] })).body.error).toBe('grants_only_for_attendants');
   });
 });

@@ -73,3 +73,19 @@ describe('paying suppliers and cancelling', () => {
     const c = (await po()).body; await call('post', `/purchase-orders/${c.id}/payments`, owner, { amount: 1, method: 'cash' }); expect((await call('post', `/purchase-orders/${c.id}/cancel`, mgr)).body.error).toBe('po_has_activity');
   });
 });
+
+describe('foreign sourcing', () => {
+  it('converts at the rate, spreads freight and duty, and costs stock at the landed price', async () => {
+    const sup = (await call('post', '/suppliers', owner, { name: 'Foshan Tiles Ltd' })).body;
+    const prod = (await call('post', '/products', owner, { name: 'Porcelain', category: 'Tiles', unit: 'box', price: 400, costPrice: 0, stock: 0, warehouseStock: 0 })).body;
+    const po = await call('post', '/purchase-orders', owner, { supplierId: sup.id, sourcing: 'foreign', currency: 'USD', fxRate: 15, freight: 1500, duty: 750, clearing: 750, shipRef: 'BL-8841', lines: [{ productId: prod.id, qty: 100, unitCost: 10 }] });
+    expect(po.status).toBe(201); expect(po.body).toMatchObject({ sourcing: 'foreign', total: 18000, foreign: { currency: 'USD', fxRate: 15 } }); expect(po.body.lines[0]).toMatchObject({ unitCost: 10, lineTotal: 15000, unitLanded: 180 });
+    await call('post', `/purchase-orders/${po.body.id}/receive`, owner, { lines: [{ index: 0, qty: 100 }], location: 'warehouse' });
+    expect((await call('get', '/products', owner)).body.find((x: any) => x.id === prod.id)).toMatchObject({ warehouseStock: 100, costPrice: 180 });
+  });
+  it('a foreign order needs a currency and a rate; local stays as before', async () => {
+    const sup = (await call('post', '/suppliers', owner, { name: 'S' })).body;
+    expect((await call('post', '/purchase-orders', owner, { supplierId: sup.id, sourcing: 'foreign', lines: [{ description: 'x', qty: 1, unitCost: 1 }] })).status).toBe(400);
+    const l = await call('post', '/purchase-orders', owner, { supplierId: sup.id, lines: [{ description: 'x', qty: 2, unitCost: 5 }], otherCharges: 10 }); expect(l.body).toMatchObject({ sourcing: 'local', total: 20 }); expect(l.body.lines[0].unitLanded).toBe(10);
+  });
+});

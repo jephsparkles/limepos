@@ -7,19 +7,15 @@ import { TypePicker } from './Setup';
 import { authErrorMessage } from '../lib/session';
 import { Logo } from '../components/Brand';
 import { Icon } from '../components/Icon';
-import type { IconName } from '../lib/nav';
 
-const FEATURES: { label: string; icon: IconName }[] = [{ label: 'Sales & CRM', icon: 'cart' }, { label: 'Procurement', icon: 'sales' }, { label: 'Inventory', icon: 'box' }, { label: 'Finance', icon: 'coins' }, { label: 'HR & Payroll', icon: 'people' }, { label: 'Projects', icon: 'briefcase' }, { label: 'Facilities', icon: 'building' }, { label: 'Reports & Analytics', icon: 'chart' }];
-/** Split layout: brand panel on the left, the form card on the right. Drop a photo at apps/web/public/login-hero.jpg to show it behind the left panel. */
+/** Quiet split layout: a soft tinted panel on the left, the form on the right. */
 function AuthShell({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
   return (
     <main className="auth">
       <section className="auth-hero" aria-label="About LimePOS ERP">
-        <div className="hero-logo"><Logo size={54} onDark /></div>
-        <h2 className="display">Run. Grow. <span>Thrive.</span></h2>
-        <p className="hero-sub">Your Complete Business Management Solution</p>
-        <ul className="feat">{FEATURES.map(f => <li key={f.label}><span><Icon name={f.icon} size={26} /></span>{f.label}</li>)}</ul>
-        <p className="hero-tag"><span aria-hidden="true">🚀</span> Empowering Businesses<br />for a Smarter Tomorrow</p>
+        <Logo size={48} />
+        <h2 className="display">Run your business with calm.</h2>
+        <p className="hero-sub">Sales, stock, suppliers and money in one simple place.</p>
       </section>
       <section className={`auth-card${wide ? ' wide' : ''}`}>{children}<p className="copy">© {new Date().getFullYear()} LimePOS ERP. All rights reserved.</p></section>
     </main>

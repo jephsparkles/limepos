@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { EXPENSE_CATEGORIES, buildFinancials, buildOverview, type Expense } from '@limepos/shared';
+import { EXPENSE_CATEGORIES, buildFinancials, buildOverview, buildStockReport, type Expense } from '@limepos/shared';
 import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
@@ -41,5 +41,12 @@ export function registerAccounting(app: Express, { repo, now, auth }: Ctx) {
     const b = q.session!.businessId;
     const [orders, docs, jobs, products] = await Promise.all([repo.listOrders(b), repo.listDocuments(b), repo.listJobs(b), repo.listProducts(b)]);
     r.json(buildOverview({ orders, docs, jobs, products, today: now().toISOString().slice(0, 10) }));
+  });
+
+  // What is moving and what needs attention in stock, across showroom and warehouse.
+  app.get('/reports/stock', auth, require_('report:view'), async (q, r) => {
+    const b = q.session!.businessId;
+    const [orders, docs, products] = await Promise.all([repo.listOrders(b), repo.listDocuments(b), repo.listProducts(b)]);
+    r.json(buildStockReport({ products, orders, docs, today: now().toISOString().slice(0, 10) }));
   });
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@limepos/shared';
 import { can, modulesFor } from '@limepos/shared';
 import { signOut, onAuthStateChanged } from 'firebase/auth';
@@ -23,6 +23,7 @@ import { Profile } from './screens/Profile';
 import { UserMenu } from './screens/UserMenu';
 import { Facilities, Help } from './screens/Info';
 import { Reports } from './screens/Reports';
+import { StockReportScreen } from './screens/StockReport';
 import { SideBrand } from './components/Brand';
 import { injectBrand } from './lib/brand';
 import { Icon } from './components/Icon';
@@ -51,7 +52,7 @@ function useOnline() {
 }
 
 export function App() {
-  const [me, setMe] = useState<Session | null>(null);
+  const [meRaw, setMe] = useState<Session | null>(null);
   const [tab, setTab] = useState<Tab>('counter');
   const [menuOpen, setMenuOpen] = useState(() => { try { const v = localStorage.getItem('limepos.menu'); return v ? v === '1' : !matchMedia('(max-width:720px)').matches; } catch { return true; } });
   const toggleMenu = () => setMenuOpen(o => { try { localStorage.setItem('limepos.menu', o ? '0' : '1'); } catch { /* optional */ } return !o; });
@@ -60,6 +61,8 @@ export function App() {
   const [queued, setQueued] = useState(pending());
   const [rejected, setRejected] = useState<Rejected[]>(rejectedList());
   const refresh = () => { setQueued(pending()); setRejected(rejectedList()); };
+  const grantsKey = biz && biz !== 'missing' ? JSON.stringify(biz.grants ?? []) : '';
+  const me = useMemo<Session | null>(() => (meRaw ? { ...meRaw, grants: grantsKey ? JSON.parse(grantsKey) : undefined } : null), [meRaw, grantsKey]);
   const online = useOnline();
   const brandColor = biz && biz !== 'missing' ? biz.business.brandColor : undefined;
   useEffect(() => { injectBrand(brandColor); }, [brandColor, tab]);   // re-applied on every screen change so an unsaved preview in Settings never sticks
@@ -93,7 +96,7 @@ export function App() {
   }, [me, bizTry]);
   const modules = biz && biz !== 'missing' ? biz.modules : modulesFor('shop');
   const bizId = biz && biz !== 'missing' ? biz.business.id : null;   // only reset the tab when a business first loads, not when its settings are saved
-  useEffect(() => { if (me && biz && biz !== 'missing') setTab(defaultTab(me.role, biz.modules)); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, bizId]);
+  useEffect(() => { if (me && biz && biz !== 'missing') setTab(defaultTab(me.role, biz.modules, me.grants)); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, bizId]);
   useEffect(() => {
     if (!me) return;
     const tick = async () => { if (navigator.onLine) await sync(); refresh(); };
@@ -124,9 +127,9 @@ export function App() {
       <p role="status">Your owner has not finished setting up the business yet. Ask them to sign in and complete setup, then check again.</p>
       <button className="btn" onClick={() => setBizTry(n => n + 1)}>Check again</button><button className="btn ghost" onClick={logOut}>Sign out</button>
     </main>);
-  const tabs = tabsFor(me.role, modules);
+  const tabs = tabsFor(me.role, modules, me.grants);
   const canSell = tabs.some(t => t.id === 'counter');
-  const groups = navFor(me.role, modules); const activeGroup = groupOf(tab) ? groups.find(g => g.id === groupOf(tab)!.id) : undefined;
+  const groups = navFor(me.role, modules, me.grants); const activeGroup = groupOf(tab) ? groups.find(g => g.id === groupOf(tab)!.id) : undefined;
   return (
     <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
       <div className="body">
@@ -173,6 +176,7 @@ export function App() {
       {tab === 'purchasing' && <Purchasing me={me} modules={modules} />}
       {tab === 'accounting' && <Accounting me={me} />}
       {tab === 'staff' && <Staff me={me} modules={modules} />}
+      {tab === 'stockreport' && can(me.role, 'report:view') && <StockReportScreen modules={modules} go={setTab} />}
       {tab === 'reports' && can(me.role, 'report:view') && <Reports me={me} modules={modules} go={setTab} />}
       {tab === 'facilities' && <Facilities />}
       {tab === 'help' && <Help me={me} go={setTab} />}

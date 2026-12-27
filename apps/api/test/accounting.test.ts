@@ -54,3 +54,14 @@ describe('dashboard overview', () => {
     expect((await call('get', '/reports/overview', att)).status).toBe(403);
   });
 });
+
+describe('stock report', () => {
+  it('flags an out-of-stock product and a warehouse move; management only', async () => {
+    await call('post', '/products', owner, { name: 'Empty Tile', category: 'Tiles', price: 50, costPrice: 30, stock: 0, warehouseStock: 0, lowStockAt: 3 });
+    await call('post', '/products', owner, { name: 'Needs Moving', category: 'Tiles', price: 50, costPrice: 30, stock: 1, warehouseStock: 20, lowStockAt: 3 });
+    const r = await call('get', '/reports/stock', mgr); expect(r.status).toBe(200);
+    expect(r.body.attention.find((x: any) => x.name === 'Empty Tile').flags).toContain('out'); expect(r.body.attention.find((x: any) => x.name === 'Needs Moving')).toMatchObject({ flags: expect.arrayContaining(['move']), moveQty: expect.any(Number) });
+    expect(r.body.summary.warehouseCost).toBe(600);
+    expect((await call('get', '/reports/stock', att)).status).toBe(403);
+  });
+});

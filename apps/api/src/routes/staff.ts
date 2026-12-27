@@ -32,9 +32,18 @@ export function registerStaff(app: Express, { repo, now, auth, authAdmin }: Ctx)
     const m = await repo.getStaff(s.businessId, q.params.uid); if (!m) return r.status(404).json({ error: 'not_found' });
     if (m.role === 'owner') return r.status(409).json({ error: 'cannot_change_owner' });
     if (p.data.role && !(await roleAllowed(s.businessId, p.data.role))) return r.status(400).json({ error: 'role_not_available' });
-    if (p.data.role && p.data.role !== m.role) { await authAdmin.setClaims(m.uid, { role: p.data.role, businessId: s.businessId }); m.role = p.data.role; }
+    if (p.data.role && p.data.role !== m.role) { await authAdmin.setClaims(m.uid, { role: p.data.role, businessId: s.businessId }); m.role = p.data.role; if (m.role !== 'attendant') delete m.grants; }
     if (p.data.name && p.data.name !== m.name) { await authAdmin.setName(m.uid, p.data.name); m.name = p.data.name; }
     if (p.data.disabled !== undefined && p.data.disabled !== m.disabled) { await authAdmin.setDisabled(m.uid, p.data.disabled); m.disabled = p.data.disabled; }
+    await repo.saveStaff(s.businessId, m); r.json(m);
+  });
+
+  // Management (owner or manager) can switch invoicing on or off for an attendant. Role changes stay owner-only.
+  app.put('/staff/:uid/grants', auth, require_('staff:grant'), async (q, r) => {
+    const s = q.session!; const p = z.object({ grants: z.array(z.enum(['invoicing'])).max(5) }).safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
+    const m = await repo.getStaff(s.businessId, q.params.uid); if (!m) return r.status(404).json({ error: 'not_found' });
+    if (m.role !== 'attendant') return r.status(409).json({ error: 'grants_only_for_attendants' });
+    m.grants = [...new Set(p.data.grants)]; if (!m.grants.length) delete m.grants;
     await repo.saveStaff(s.businessId, m); r.json(m);
   });
 

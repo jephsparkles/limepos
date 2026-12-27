@@ -28,7 +28,7 @@ export function Documents({ me, biz, onSchedule }: { me: Session; biz: Business;
         <span style={{ display: 'flex', gap: 8 }}><button className="btn ghost small" onClick={() => setCreating('quote')}>New quote</button><button className="btn small" onClick={() => setCreating('invoice')}>New invoice</button></span></div>
       <div className="seg" role="group" aria-label="Document type">{(['invoice', 'quote'] as const).map(k => <button key={k} className="pill" aria-pressed={kind === k} onClick={() => setKind(k)}>{k === 'invoice' ? 'Invoices' : 'Quotes'}</button>)}</div>
       {kind === 'invoice' && state === 'ok' && rows.length > 0 && <>
-        <p style={{ margin: 0 }}>Customers owe you <b className="mono">{fmtGHS(owed)}</b> across unpaid invoices{overdue.length > 0 && <>, <b className="low">{overdue.length} overdue</b></>}.</p>
+        <p style={{ margin: 0 }}>Customer receivables <b className="mono">{fmtGHS(owed)}</b> across unpaid invoices{overdue.length > 0 && <>, <b className="low">{overdue.length} overdue</b></>}.</p>
         <div className="seg" role="group" aria-label="Filter invoices">{([['all', 'All'], ['unpaid', 'Unpaid'], ['overdue', `Overdue${overdue.length ? ` (${overdue.length})` : ''}`]] as const).map(([k, l]) => <button key={k} className="pill" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>)}</div></>}
       {err && <div className="msg err" role="alert">{err} <button className="pill" onClick={load}>Try again</button></div>}
       {state === 'loading' && <p className="hint" role="status">Loading…</p>}
