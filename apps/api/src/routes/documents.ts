@@ -6,7 +6,7 @@ import { require_, requireOrGrant } from '../auth';
 import type { Ctx } from './ctx';
 
 const lineSchema = z.object({ productId: z.string().max(80).optional(), description: z.string().trim().min(1).max(200).optional(), qty: z.number().positive().max(100000), unitPrice: z.number().nonnegative().max(10_000_000).optional() });
-const createSchema = z.object({ kind: z.enum(['quote', 'invoice']), customerId: z.string().min(1).max(80), lines: z.array(lineSchema).min(1).max(100), notes: z.string().max(1000).optional(), dueAt: z.string().max(10).optional(), validUntil: z.string().max(10).optional() });
+const createSchema = z.object({ kind: z.enum(['quote', 'invoice']), customerId: z.string().min(1).max(80), lines: z.array(lineSchema).min(1).max(100), notes: z.string().max(1000).optional(), dueAt: z.string().max(10).optional(), validUntil: z.string().max(10).optional(), deliveryAddress: z.string().trim().max(300).optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(), fxRate: z.number().positive().max(100000).optional() });
 const paySchema = z.object({ clientRef: z.string().min(8).max(80).optional(), amount: z.number().positive(), method: z.enum(['cash', 'momo', 'card']), reference: z.string().trim().max(80).optional() });
 const dateOk = (d?: string) => !d || /^\d{4}-\d{2}-\d{2}$/.test(d);
 
@@ -16,14 +16,16 @@ export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
   const stockMove = (productId: string, qty: number, by: string, note: string): StockMove => ({ id: randomUUID(), productId, kind: 'adjust', location: 'showroom', qty, note, by, at: now().toISOString() });
 
   /** Builds priced lines. Catalogue products default to their current price; free-text lines need a description and price. */
-  async function buildLines(biz: string, raw: z.infer<typeof lineSchema>[]): Promise<{ lines: DocLine[]; products: Map<string, Product> } | { error: string; productId?: string }> {
+  async function buildLines(biz: string, raw: z.infer<typeof lineSchema>[], fxRate?: number): Promise<{ lines: DocLine[]; products: Map<string, Product> } | { error: string; productId?: string }> {
     const products = new Map((await repo.listProducts(biz)).map(p => [p.id, p])); const lines: DocLine[] = [];
     for (const l of raw) {
       const p = l.productId ? products.get(l.productId) : undefined;
       if (l.productId && !p) return { error: 'unknown_product', productId: l.productId };
       const unitPrice = l.unitPrice ?? p?.price; const description = l.description ?? (p ? [p.name, p.size, p.finish].filter(Boolean).join(' ') : undefined);
       if (unitPrice === undefined || !description) return { error: 'line_needs_price_and_description' };
-      lines.push({ productId: p?.id, description, qty: l.qty, unitPrice, unit: p?.unit, lineTotal: lineTotal(l.qty, unitPrice) });
+      // With a currency, the price typed is in that currency; it is stored in GHS and the original is kept for printing.
+      const ghs = fxRate && l.unitPrice !== undefined ? Math.round(unitPrice * fxRate * 100) / 100 : unitPrice;
+      lines.push({ productId: p?.id, description, qty: l.qty, unitPrice: ghs, unit: p?.unit, lineTotal: lineTotal(l.qty, ghs), code: p?.sku, image: p?.image, unitPriceForeign: fxRate && l.unitPrice !== undefined ? unitPrice : undefined });
     }
     return { lines, products };
   }
@@ -42,12 +44,12 @@ export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
     return null;
   }
 
-  async function make(biz: string, s: { uid: string; name: string }, kind: Doc['kind'], d: { customerId: string; lines: DocLine[]; notes?: string; dueAt?: string; validUntil?: string; quoteId?: string }, products: Map<string, Product>) {
+  async function make(biz: string, s: { uid: string; name: string }, kind: Doc['kind'], d: { customerId: string; lines: DocLine[]; deliveryAddress?: string; fx?: Doc['fx']; notes?: string; dueAt?: string; validUntil?: string; quoteId?: string }, products: Map<string, Product>) {
     const business = await repo.getBusiness(biz); const customer = await repo.getCustomer(biz, d.customerId);
     if (!customer) return { error: 'customer_not_found' } as const;
     const all = await repo.listDocuments(biz); const totals = computeTotals(d.lines, business?.taxes ?? []);
     if (kind === 'invoice') { const short = await reserveStock(biz, d.lines, products, s.uid, 'invoice', -1); if (short) return short; }
-    const doc: Doc = { id: randomUUID(), kind, number: nextDocNumber(kind, all.map(x => x.number)), status: kind === 'quote' ? 'open' : 'unpaid', customerId: customer.id, customerName: customer.name, customerPhone: customer.phone, customerAddress: customer.address,
+    const doc: Doc = { id: randomUUID(), kind, number: nextDocNumber(kind, all.map(x => x.number)), status: kind === 'quote' ? 'open' : 'unpaid', customerId: customer.id, customerName: customer.name, customerPhone: customer.phone, customerEmail: customer.email, customerAddress: customer.address, deliveryAddress: d.deliveryAddress, fx: d.fx,
       lines: d.lines, ...totals, paid: 0, balance: totals.total, issuedAt: now().toISOString(), dueAt: d.dueAt, validUntil: d.validUntil, notes: d.notes, quoteId: d.quoteId, payments: [], createdBy: s.uid, createdByName: s.name };
     await repo.saveDocument(biz, doc); return doc;
   }
@@ -61,8 +63,9 @@ export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
   app.post('/documents', auth, docAccess('doc:write'), async (q, r) => {
     const s = q.session!; const p = createSchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
     if (!dateOk(p.data.dueAt) || !dateOk(p.data.validUntil)) return r.status(400).json({ error: 'bad_date' });
-    const b = await buildLines(s.businessId, p.data.lines); if ('error' in b) return r.status(409).json(b);
-    const d = await make(s.businessId, s, p.data.kind, { ...p.data, lines: b.lines }, b.products);
+    if ((p.data.currency === undefined) !== (p.data.fxRate === undefined)) return r.status(400).json({ error: 'currency_needs_rate' });
+    const b = await buildLines(s.businessId, p.data.lines, p.data.fxRate); if ('error' in b) return r.status(409).json(b);
+    const d = await make(s.businessId, s, p.data.kind, { ...p.data, fx: p.data.currency ? { currency: p.data.currency, rate: p.data.fxRate! } : undefined, lines: b.lines }, b.products);
     'error' in d ? r.status(409).json(d) : r.status(201).json(d);
   });
 
@@ -72,7 +75,7 @@ export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {
     if (!quote) return r.status(404).json({ error: 'not_found' });
     if (quote.kind !== 'quote' || quote.status !== 'open') return r.status(409).json({ error: 'not_convertible' });
     const products = new Map((await repo.listProducts(s.businessId)).map(p => [p.id, p]));
-    const inv = await make(s.businessId, s, 'invoice', { customerId: quote.customerId, lines: quote.lines, notes: quote.notes, quoteId: quote.id }, products);
+    const inv = await make(s.businessId, s, 'invoice', { customerId: quote.customerId, lines: quote.lines, deliveryAddress: quote.deliveryAddress, fx: quote.fx, notes: quote.notes, quoteId: quote.id }, products);
     if ('error' in inv) return r.status(409).json(inv);
     quote.status = 'accepted'; quote.invoiceId = inv.id; await repo.saveDocument(s.businessId, quote);
     r.status(201).json(inv);

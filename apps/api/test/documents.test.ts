@@ -138,3 +138,22 @@ describe('who may create quotes and invoices', () => {
     expect((await call('put', '/staff/m1/grants', owner, { grants: ['invoicing'] })).body.error).toBe('grants_only_for_attendants');
   });
 });
+
+describe('quotes in another currency and with delivery details', () => {
+  it('stores GHS, keeps the foreign price, and carries delivery address, code and fx to the invoice', async () => {
+    
+    const q = await call('post', '/documents', owner, { kind: 'quote', customerId: cust.id, currency: 'USD', fxRate: 12.5, deliveryAddress: 'Site 4, Tema', lines: [{ description: 'Steel sink', qty: 2, unitPrice: 366.66 }] });
+    expect(q.status).toBe(201); expect(q.body.fx).toEqual({ currency: 'USD', rate: 12.5 }); expect(q.body.deliveryAddress).toBe('Site 4, Tema');
+    expect(q.body.lines[0]).toMatchObject({ unitPrice: 4583.25, unitPriceForeign: 366.66, lineTotal: 9166.5 });
+    const inv = await call('post', `/documents/${q.body.id}/convert`, owner); expect(inv.body.fx.rate).toBe(12.5); expect(inv.body.deliveryAddress).toBe('Site 4, Tema');
+  });
+  it('a currency needs a rate', async () => { expect((await call('post', '/documents', owner, { kind: 'quote', customerId: cust.id, currency: 'USD', lines: [{ description: 'x', qty: 1, unitPrice: 1 }] })).status).toBe(400); });
+});
+describe('sourcing tag', () => {
+  it('receiving a foreign order tags the product as foreign', async () => {
+    const sup = (await call('post', '/suppliers', owner, { name: 'Shenzhen Co', sourcing: 'foreign' })).body; expect(sup.sourcing).toBe('foreign');
+    const po = (await call('post', '/purchase-orders', owner, { supplierId: sup.id, sourcing: 'foreign', currency: 'USD', fxRate: 15, lines: [{ productId: tile.id, qty: 10, unitCost: 5 }] })).body;
+    await call('post', `/purchase-orders/${po.id}/receive`, owner, { clientRef: 'abcdefgh1', location: 'warehouse', lines: [{ index: 0, qty: 10 }] });
+    const list = (await call('get', '/products', owner)).body; expect(list.find((p: any) => p.id === tile.id).sourcing).toBe('foreign');
+  });
+});

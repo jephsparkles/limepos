@@ -1,7 +1,7 @@
 import { fromPesewas, toPesewas } from './money';
 import type { PaymentMethod } from './types';
 
-export interface Supplier { id: string; name: string; contact?: string; phone?: string; email?: string; address?: string; notes?: string; createdAt: string; createdBy: string }
+export interface Supplier { id: string; sourcing?: 'local' | 'foreign'; name: string; contact?: string; phone?: string; email?: string; address?: string; notes?: string; createdAt: string; createdBy: string }
 export type POStatus = 'ordered' | 'part_received' | 'received' | 'cancelled';
 export interface POLine {
   productId?: string; description: string; qty: number;

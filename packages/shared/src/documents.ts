@@ -4,14 +4,16 @@ import type { PaymentMethod, TaxRate } from './types';
 export type DocKind = 'quote' | 'invoice';
 /** quote: draft→sent is not tracked; open → accepted (converted) | expired | void. invoice: unpaid → part_paid → paid | void. */
 export type DocStatus = 'open' | 'accepted' | 'void' | 'unpaid' | 'part_paid' | 'paid' | 'credited';
-export interface DocLine { productId?: string; description: string; qty: number; unitPrice: number; unit?: string; lineTotal: number }
+export interface DocLine { productId?: string; description: string; qty: number; unitPrice: number; unit?: string; lineTotal: number; code?: string; image?: string; unitPriceForeign?: number }
+/** A quote priced in another currency: money fields stay in GHS (converted at rate); the foreign price is kept for printing. */
+export interface DocFx { currency: string; rate: number }
 export interface DocTax { name: string; rate: number; amount: number }
 export interface DocPayment { id: string; amount: number; method: PaymentMethod; reference?: string; at: string; by: string; byName: string }
 /** A return on an invoice. Append-only: mistakes are fixed with another record, never by editing this one. */
 export interface DocCredit { id: string; number: string; at: string; by: string; byName: string; reason?: string; restock: boolean; lines: { index: number; description: string; qty: number; unitPrice: number }[]; subtotal: number; taxes: DocTax[]; amount: number }
 export interface Doc {
   id: string; kind: DocKind; number: string; status: DocStatus;
-  customerId: string; customerName: string; customerPhone?: string; customerAddress?: string;
+  customerId: string; customerName: string; customerPhone?: string; customerEmail?: string; customerAddress?: string; deliveryAddress?: string; fx?: DocFx;
   lines: DocLine[]; subtotal: number; taxes: DocTax[]; total: number; paid: number; balance: number;
   issuedAt: string; dueAt?: string; validUntil?: string; notes?: string;
   quoteId?: string; invoiceId?: string; payments: DocPayment[]; refunds?: DocPayment[]; credits?: DocCredit[]; credited?: number; refundable?: number; createdBy: string; createdByName: string; voidedAt?: string;

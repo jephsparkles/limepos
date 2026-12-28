@@ -5,7 +5,7 @@ import { CURRENCIES, averageCost, modulesFor, nextPoNumber, poBalance, poCompute
 import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
-const supplierSchema = z.object({ name: z.string().trim().min(1).max(120), contact: z.string().trim().max(80).optional(), phone: z.string().trim().max(30).optional(), email: z.string().trim().email().max(120).optional().or(z.literal('')), address: z.string().trim().max(300).optional(), notes: z.string().trim().max(1000).optional() });
+const supplierSchema = z.object({ sourcing: z.enum(['local', 'foreign']).optional(), name: z.string().trim().min(1).max(120), contact: z.string().trim().max(80).optional(), phone: z.string().trim().max(30).optional(), email: z.string().trim().email().max(120).optional().or(z.literal('')), address: z.string().trim().max(300).optional(), notes: z.string().trim().max(1000).optional() });
 const lineSchema = z.object({ productId: z.string().max(80).optional(), description: z.string().trim().min(1).max(200).optional(), qty: z.number().positive().max(1_000_000), unitCost: z.number().nonnegative().max(10_000_000) });
 const money = z.number().nonnegative().max(10_000_000);
 const poSchema = z.object({ supplierId: z.string().min(1).max(80), sourcing: z.enum(['local', 'foreign']).default('local'), lines: z.array(lineSchema).min(1).max(100), otherCharges: money.optional(),
@@ -69,6 +69,7 @@ export function registerPurchasing(app: Express, { repo, now, auth }: Ctx) {
     const products = new Map((await repo.listProducts(s.businessId)).map(x => [x.id, x])); const moves: StockMove[] = [];
     for (const l of p.data.lines) {
       const line = po.lines[l.index]; line.received += l.qty; const prod = line.productId ? products.get(line.productId) : undefined; if (!prod) continue;
+      prod.sourcing = po.sourcing ?? 'local';
       if (prod.trackStock) {
         prod.costPrice = averageCost(prod.stock + (prod.warehouseStock ?? 0), prod.costPrice, l.qty, line.unitLanded ?? line.unitCost);   // landed cost: goods plus freight, duty and other charges
         if (location === 'warehouse') prod.warehouseStock = (prod.warehouseStock ?? 0) + l.qty; else prod.stock += l.qty;

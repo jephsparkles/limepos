@@ -6,7 +6,7 @@ import { DEFAULT_BRAND, PRESETS, injectBrand, shrinkLogo, validHex } from '../li
 
 /** Business details printed on every invoice, plus the tax lines added to quotes and invoices. */
 export function Settings({ biz, onSaved }: { biz: Business; onSaved: (b: BizInfo) => void }) {
-  const [f, setF] = useState({ name: biz.name, phone: biz.phone ?? '', email: biz.email ?? '', address: biz.address ?? '', tin: biz.tin ?? '', paymentInfo: biz.paymentInfo ?? '' });
+  const [f, setF] = useState({ name: biz.name, phone: biz.phone ?? '', email: biz.email ?? '', address: biz.address ?? '', tin: biz.tin ?? '', paymentInfo: biz.paymentInfo ?? '', terms: biz.terms ?? '' });
   const [taxes, setTaxes] = useState<{ name: string; rate: string }[]>((biz.taxes ?? []).map(t => ({ name: t.name, rate: String(t.rate) })));
   const [logo, setLogo] = useState(biz.logo ?? ''); const [color, setColor] = useState(biz.brandColor ?? ''); const [logoErr, setLogoErr] = useState('');
   const pickColor = (c: string) => { setOk(false); setColor(c); if (validHex(c)) injectBrand(c); };
@@ -27,7 +27,8 @@ export function Settings({ biz, onSaved }: { biz: Business; onSaved: (b: BizInfo
         <label className="lbl">Email<input className="field" type="email" value={f.email} onChange={set('email')} /></label>
         <label className="lbl">TIN (tax ID)<input className="field" value={f.tin} onChange={set('tin')} /></label>
         <label className="lbl wide">Address<input className="field" value={f.address} onChange={set('address')} /></label>
-        <label className="lbl wide">How customers pay you<input className="field" value={f.paymentInfo} onChange={set('paymentInfo')} placeholder="MoMo 024 555 0142 (Tile Hub) · Bank: GCB 1234567890" /><span className="hint">Printed at the bottom of invoices.</span></label>
+        <label className="lbl wide">How customers pay you<input className="field" value={f.paymentInfo} onChange={set('paymentInfo')} placeholder="MoMo 024 555 0142 (Tile Hub) · Bank: GCB 1234567890" /><span className="hint">Printed under Payment details on quotes and invoices. Put each item on its own line or separate with a dot.</span></label>
+        <label className="lbl wide">Terms and conditions<textarea className="field" rows={5} value={f.terms} onChange={e => setF({ ...f, terms: e.target.value })} placeholder="One term per line. Leave empty to use the standard terms." /></label>
       </section>
       <section className="card" style={{ display: 'grid', gap: 14 }} aria-label="Branding">
         <h3 className="display" style={{ margin: 0 }}>Your logo and colour</h3>

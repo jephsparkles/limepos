@@ -3,6 +3,7 @@ import { IMPORT_HEADERS, MAX_IMPORT_ROWS, PRODUCT_TEMPLATE_CSV, UNITS, csvToObje
 import { api, type ProductInput } from '../lib/api';
 import { errText } from '../lib/errors';
 import { variantOf } from '../lib/catalogue';
+import { shrinkPhoto } from '../lib/brand';
 
 const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
 const download = (name: string, text: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
@@ -34,12 +35,12 @@ export function Products({ modules }: { modules: Module[] }) {
       {state === 'loading' && <p className="hint" role="status">Loading…</p>}
       {state === 'ok' && !list.length && <div className="empty"><b>No products yet.</b> Add one by hand, or use Bulk import to load your whole catalogue from a spreadsheet.</div>}
       {list.length > 0 && <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
-        <table><thead><tr><th>SKU</th><th>Product</th><th>Unit</th><th>Price</th><th>{warehouse ? 'Showroom' : 'Stock'}</th>{warehouse && <th>Warehouse</th>}<th></th></tr></thead><tbody>
+        <table><thead><tr><th>SKU</th><th>Product</th><th>Unit</th><th>Price</th><th>Source</th><th>{warehouse ? 'Showroom' : 'Stock'}</th>{warehouse && <th>Warehouse</th>}<th></th></tr></thead><tbody>
           {shown.map(p => { const low = p.trackStock && p.stock <= p.lowStockAt; return (
             <tr key={p.id}><td className="mono">{p.sku ?? '—'}</td>
               <td><b>{p.name}</b>{variantOf(p) && <div className="hint">{variantOf(p)}</div>}{!p.available && <div className="low">Hidden from till</div>}</td>
               <td>{p.unit ?? 'each'}{p.m2PerBox ? <div className="hint">{p.m2PerBox} m²/box</div> : null}</td>
-              <td className="mono">{fmtGHS(p.price)}{p.m2PerBox && <div className="hint">{fmtGHS(pricePerM2(p.price, p.m2PerBox) ?? 0)}/m²</div>}</td>
+              <td className="mono">{fmtGHS(p.price)}{p.m2PerBox && <div className="hint">{fmtGHS(pricePerM2(p.price, p.m2PerBox) ?? 0)}/m²</div>}</td><td>{p.sourcing === 'foreign' ? <span className="chip warn">Foreign</span> : p.sourcing === 'local' ? <span className="chip">Local</span> : <span className="hint">—</span>}</td>
               <td className={low ? 'low mono' : 'mono'}>{p.trackStock ? p.stock : '—'}{low && ' ⚠'}</td>
               {warehouse && <td className="mono">{p.trackStock ? p.warehouseStock ?? 0 : '—'}</td>}
               <td><span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button className="btn ghost small" aria-label={`Edit ${p.name} ${p.sku ?? ''}`} onClick={() => { setEdit(p); setImporting(false); }}>Edit</button>{warehouse && p.trackStock && <button className="btn ghost small" aria-label={`Move stock for ${p.name} ${p.sku ?? ''}`} onClick={() => setMove(p)}>Move stock</button>}</span></td></tr>); })}
@@ -60,12 +61,12 @@ function rowValue(p: Product, h: (typeof IMPORT_HEADERS)[number]): string {
 
 function ProductForm({ initial, warehouse, onCancel, onSaved }: { initial: Product | null; warehouse: boolean; onCancel: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ name: initial?.name ?? '', sku: initial?.sku ?? '', category: initial?.category ?? '', group: initial?.group ?? '', size: initial?.size ?? '', finish: initial?.finish ?? '', unit: initial?.unit ?? 'each', m2PerBox: initial?.m2PerBox?.toString() ?? '', price: initial?.price.toString() ?? '', costPrice: initial?.costPrice.toString() ?? '', trackStock: initial?.trackStock ?? true, stock: initial?.stock.toString() ?? '0', warehouseStock: (initial?.warehouseStock ?? 0).toString(), lowStockAt: (initial?.lowStockAt ?? 5).toString(), available: initial?.available ?? true, reason: '' });
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [image, setImage] = useState(initial?.image ?? '');
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const price = Number(f.price); const bad = !f.name.trim() || !f.category.trim() || f.price === '' || !(price >= 0) || (f.unit !== 'box' && f.m2PerBox !== '');
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (busy || bad) return; setBusy(true); setErr('');
-    const body: ProductInput = { name: f.name.trim(), category: f.category.trim(), sku: f.sku.trim() || undefined, group: f.group.trim() || undefined, size: f.size.trim() || undefined, finish: f.finish.trim() || undefined, unit: f.unit as Product['unit'], m2PerBox: num(f.m2PerBox), price, costPrice: num(f.costPrice) ?? 0, trackStock: f.trackStock, stock: Number(f.stock) || 0, warehouseStock: Number(f.warehouseStock) || 0, lowStockAt: Number(f.lowStockAt) || 0, available: f.available, ...(initial && f.reason ? { reason: f.reason } : {}) };
+    const body: ProductInput = { name: f.name.trim(), category: f.category.trim(), sku: f.sku.trim() || undefined, group: f.group.trim() || undefined, size: f.size.trim() || undefined, finish: f.finish.trim() || undefined, unit: f.unit as Product['unit'], m2PerBox: num(f.m2PerBox), price, costPrice: num(f.costPrice) ?? 0, trackStock: f.trackStock, stock: Number(f.stock) || 0, warehouseStock: Number(f.warehouseStock) || 0, lowStockAt: Number(f.lowStockAt) || 0, available: f.available, image, ...(initial && f.reason ? { reason: f.reason } : {}) };
     try { if (initial) await api.editProduct(initial.id, body); else await api.addProduct(body); onSaved(); } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
   }
   return (
@@ -84,6 +85,7 @@ function ProductForm({ initial, warehouse, onCancel, onSaved }: { initial: Produ
       {f.trackStock && <>
         <label className="lbl">{warehouse ? 'Showroom stock' : 'In stock'}<input className="field mono" inputMode="numeric" value={f.stock} onChange={set('stock')} /></label>
         {warehouse && <label className="lbl">Warehouse stock<input className="field mono" inputMode="numeric" value={f.warehouseStock} onChange={set('warehouseStock')} /></label>}
+        <div className="lbl"><span>Picture (shown on quotes and invoices)</span><span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>{image && <img src={image} alt="Product" style={{ width: 56, height: 56, objectFit: 'contain', border: '1px solid var(--line)', borderRadius: 8 }} />}<label className="btn ghost small" style={{ display: 'inline-flex', cursor: 'pointer' }}>{image ? 'Change picture' : 'Add picture'}<input type="file" accept="image/*" className="sr-only" onChange={async e => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; try { setImage(await shrinkPhoto(file)); } catch (x) { setErr((x as Error).message); } }} /></label>{image && <button type="button" className="linkbtn" onClick={() => setImage('')}>Remove</button>}</span></div>
         <label className="lbl">Warn when showroom stock is at or below<input className="field mono" inputMode="numeric" value={f.lowStockAt} onChange={set('lowStockAt')} /></label>
         {initial && <label className="lbl">Reason for stock change<input className="field" value={f.reason} onChange={set('reason')} placeholder="stock count, broken box…" /></label>}
       </>}

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { computeTotals, fmtGHS, isOverdue, lineTotal, type Business, type Customer, type Doc, type DocKind, type Product, type Session } from '@limepos/shared';
+import { CURRENCIES, computeTotals, fmtGHS, isOverdue, lineTotal, type Business, type Customer, type Doc, type DocKind, type Product, type Session } from '@limepos/shared';
 import { api } from '../lib/api';
 import { errText } from '../lib/errors';
 import { parseAmount } from '../lib/checkout';
 import { printDoc } from '../lib/printDoc';
+import { docFileName, docPdf, emailDoc, saveBlob } from '../lib/docPdf';
 import { whatsappLink } from '../lib/share';
 import { variantOf } from '../lib/catalogue';
 
@@ -45,6 +46,7 @@ export function Documents({ me, biz, onSchedule }: { me: Session; biz: Business;
 interface L { key: number; productId?: string; description: string; qty: string; price: string }
 function NewDoc({ kind, biz, onCancel, onCreated }: { kind: DocKind; biz: Business; onCancel: () => void; onCreated: (d: Doc) => void }) {
   const [products, setProducts] = useState<Product[]>([]); const [customers, setCustomers] = useState<Customer[]>([]); const [customer, setCustomer] = useState<Customer | null>(null); const [cq, setCq] = useState('');
+  const [cur, setCur] = useState(''); const [rate, setRate] = useState(''); const [delivery, setDelivery] = useState(''); const rateN = Number(rate); const fxOk = !cur || rateN > 0; const money = (n: number) => cur ? `${cur} ${n.toFixed(2)}` : fmtGHS(n);
   const [lines, setLines] = useState<L[]>([]); const [pq, setPq] = useState(''); const [notes, setNotes] = useState(''); const [date, setDate] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const key = useRef(1);
   useEffect(() => { api.products().then(setProducts).catch(e => setErr(errText(e))); }, []);
   useEffect(() => { const t = setTimeout(() => api.customers(cq).then(setCustomers).catch(() => setCustomers([])), 200); return () => clearTimeout(t); }, [cq]);
@@ -52,10 +54,10 @@ function NewDoc({ kind, biz, onCancel, onCreated }: { kind: DocKind; biz: Busine
   const nums = lines.map(l => ({ qty: Number(l.qty), unitPrice: Number(l.price) })); const valid = lines.length > 0 && lines.every((l, i) => l.description.trim() && nums[i].qty > 0 && l.price !== '' && nums[i].unitPrice >= 0);
   const totals = computeTotals(valid ? nums : nums.map(n => ({ qty: n.qty > 0 ? n.qty : 0, unitPrice: n.unitPrice >= 0 ? n.unitPrice : 0 })), biz.taxes ?? []);
   const upd = (k: number, patch: Partial<L>) => setLines(lines.map(l => l.key === k ? { ...l, ...patch } : l));
-  const add = (p: Product) => { setLines([...lines, { key: key.current++, productId: p.id, description: [p.name, variantOf(p)].filter(Boolean).join(' · '), qty: '1', price: String(p.price) }]); setPq(''); };
+  const add = (p: Product) => { setLines([...lines, { key: key.current++, productId: p.id, description: [p.name, variantOf(p)].filter(Boolean).join(' · '), qty: '1', price: cur && rateN > 0 ? String(Math.round(p.price / rateN * 100) / 100) : String(p.price) }]); setPq(''); };
   async function go() {
-    if (busy || !customer || !valid) return; setBusy(true); setErr('');
-    try { onCreated(await api.createDoc({ kind, customerId: customer.id, notes: notes.trim() || undefined, ...(kind === 'quote' ? { validUntil: date || undefined } : { dueAt: date || undefined }), lines: lines.map((l, i) => ({ productId: l.productId, description: l.description.trim(), qty: nums[i].qty, unitPrice: nums[i].unitPrice })) })); }
+    if (busy || !customer || !valid || !fxOk) return; setBusy(true); setErr('');
+    try { onCreated(await api.createDoc({ kind, customerId: customer.id, notes: notes.trim() || undefined, deliveryAddress: delivery.trim() || undefined, ...(cur ? { currency: cur, fxRate: rateN } : {}), ...(kind === 'quote' ? { validUntil: date || undefined } : { dueAt: date || undefined }), lines: lines.map((l, i) => ({ productId: l.productId, description: l.description.trim(), qty: nums[i].qty, unitPrice: nums[i].unitPrice })) })); }
     catch (e) { setErr(errText(e, id => products.find(p => p.id === id)?.name ?? 'an item')); } finally { setBusy(false); }
   }
   return (
@@ -68,19 +70,20 @@ function NewDoc({ kind, biz, onCancel, onCreated }: { kind: DocKind; biz: Busine
       <div className="lbl"><label htmlFor="dp">Add a product</label><input id="dp" className="field" placeholder="Search by name, SKU, size or finish" value={pq} onChange={e => setPq(e.target.value)} />
         <div className="chips" role="listbox" aria-label="Matching products">{found.map(p => <button key={p.id} role="option" aria-selected={false} className="pill" onClick={() => add(p)}>{p.name} {variantOf(p)}</button>)}</div>
         <button className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={() => setLines([...lines, { key: key.current++, description: '', qty: '1', price: '' }])}>+ Add a custom line (delivery, installation…)</button></div>
-      {lines.length > 0 && <div style={{ overflowX: 'auto' }}><table><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Amount</th><th></th></tr></thead><tbody>
+      {lines.length > 0 && <div style={{ overflowX: 'auto' }}><table><thead><tr><th>Description</th><th>Qty</th><th>Price{cur ? ` (${cur})` : ''}</th><th>Amount</th><th></th></tr></thead><tbody>
         {lines.map((l, i) => <tr key={l.key}><td><input className="field" aria-label={`Description ${i + 1}`} value={l.description} onChange={e => upd(l.key, { description: e.target.value })} /></td>
           <td><input className="field mono" style={{ width: 80 }} inputMode="decimal" aria-label={`Quantity ${i + 1}`} value={l.qty} onChange={e => upd(l.key, { qty: e.target.value })} /></td>
           <td><input className="field mono" style={{ width: 110 }} inputMode="decimal" aria-label={`Price ${i + 1}`} value={l.price} onChange={e => upd(l.key, { price: e.target.value })} /></td>
           <td className="mono">{nums[i].qty > 0 && nums[i].unitPrice >= 0 ? lineTotal(nums[i].qty, nums[i].unitPrice).toFixed(2) : '—'}</td><td><button className="linkbtn" onClick={() => setLines(lines.filter(x => x.key !== l.key))}>Remove</button></td></tr>)}
       </tbody></table></div>}
+      <div className="formgrid"><label className="lbl">Price in<select className="field" value={cur} onChange={e => setCur(e.target.value)}><option value="">Ghana cedis (GHS)</option>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>{cur && <label className="lbl">Exchange rate: 1 {cur} = GHS<input className="field mono" inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} placeholder="e.g. 12.50" /></label>}<label className="lbl wide">Deliver to (optional)<input className="field" value={delivery} onChange={e => setDelivery(e.target.value)} placeholder="Delivery location" /></label></div>
       <div className="formgrid"><label className="lbl">{kind === 'quote' ? 'Valid until' : 'Payment due by'}<input className="field" type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
         <label className="lbl wide">Notes (shown on the {kind})<input className="field" value={notes} onChange={e => setNotes(e.target.value)} placeholder="Delivery within 3 days of deposit" /></label></div>
-      <div style={{ justifySelf: 'end', minWidth: 260 }} aria-live="polite"><div className="row"><span>Subtotal</span><span className="mono">{fmtGHS(totals.subtotal)}</span></div>
-        {totals.taxes.map(t => <div className="row" key={t.name}><span>{t.name} {t.rate}%</span><span className="mono">{fmtGHS(t.amount)}</span></div>)}<div className="row"><b>Total</b><b className="mono" style={{ fontSize: 20 }}>{fmtGHS(totals.total)}</b></div></div>
+      <div style={{ justifySelf: 'end', minWidth: 260 }} aria-live="polite"><div className="row"><span>Subtotal</span><span className="mono">{money(totals.subtotal)}</span></div>
+        {totals.taxes.map(t => <div className="row" key={t.name}><span>{t.name} {t.rate}%</span><span className="mono">{money(t.amount)}</span></div>)}<div className="row"><b>Total{cur ? ` (${cur})` : ''}</b><b className="mono" style={{ fontSize: 20 }}>{cur ? `${cur} ${totals.total.toFixed(2)}` : fmtGHS(totals.total)}</b></div>{cur && rateN > 0 && <div className="row"><span>Amount due in cedis</span><b className="mono">{fmtGHS(Math.round(totals.total * rateN * 100) / 100)}</b></div>}</div>
       {kind === 'invoice' && <p className="hint" style={{ margin: 0 }}>Issuing an invoice takes the items out of showroom stock.</p>}
       {err && <div className="msg err" role="alert">{err}</div>}
-      <div><button className="btn" disabled={busy || !customer || !valid} onClick={go}>{busy ? 'Saving…' : `Create ${kind}`}</button>{(!customer || !valid) && <span className="hint"> {!customer ? 'Choose a customer.' : 'Add at least one line with a description, quantity and price.'}</span>}</div>
+      <div><button className="btn" disabled={busy || !customer || !valid || !fxOk} onClick={go}>{busy ? 'Saving…' : `Create ${kind}`}</button>{(!customer || !valid) && <span className="hint"> {!customer ? 'Choose a customer.' : 'Add at least one line with a description, quantity and price.'}</span>}</div>
     </section>
   );
 }
@@ -96,7 +99,9 @@ function DocView({ doc, biz, me, onSchedule, onBack, onChanged, onOpen }: { doc:
     <section className="card" aria-label={doc.number} style={{ display: 'grid', gap: 12 }}>
       <div className="row" style={{ flexWrap: 'wrap' }}><button className="linkbtn" onClick={onBack}>← All {doc.kind}s</button>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn ghost small" onClick={() => { if (!printDoc(doc, biz)) setErr('Your browser blocked the print window. Allow pop-ups for this site, then try again.'); }}>Print / Save as PDF</button>
+          <button className="btn small" disabled={busy} onClick={() => run(async () => { saveBlob(await docPdf(doc, biz), docFileName(doc, biz)); return doc; }, () => {})}>Download PDF</button>
+          <button className="btn ghost small" disabled={busy} onClick={() => run(async () => { await emailDoc(doc, biz, doc.customerEmail); return doc; }, () => {})}>Email</button>
+          <button className="btn ghost small" onClick={() => { if (!printDoc(doc, biz)) setErr('Your browser blocked the print window. Allow pop-ups for this site, then try again.'); }}>Print</button>
           {doc.kind === 'quote' && doc.status === 'open' && <button className="btn small" disabled={busy} onClick={() => run(() => api.convertDoc(doc.id), d => onOpen(d.id))}>Accept → make invoice</button>}
           {doc.kind === 'invoice' && doc.balance > 0 && doc.status !== 'void' && <button className="btn small" onClick={() => { setPaying(p => !p); setAmount(doc.balance.toFixed(2)); }}>Record payment</button>}
           <a className="btn ghost small" style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }} href={whatsappLink(doc, biz)} target="_blank" rel="noreferrer">Share on WhatsApp</a>

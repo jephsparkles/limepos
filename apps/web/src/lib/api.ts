@@ -23,7 +23,7 @@ export const api = {
   saveBusiness: (b: Partial<Business> & { name: string; type: string }) => req<BizInfo>('PUT', '/business', b),
   docs: (q = '') => req<(Omit<Doc, 'payments'> & { paymentCount: number })[]>('GET', `/documents${q}`),
   doc: (id: string) => req<Doc>('GET', `/documents/${id}`),
-  createDoc: (b: { kind: DocKind; customerId: string; lines: { productId?: string; description?: string; qty: number; unitPrice?: number }[]; notes?: string; dueAt?: string; validUntil?: string }) => req<Doc>('POST', '/documents', b),
+  createDoc: (b: { kind: DocKind; customerId: string; lines: { productId?: string; description?: string; qty: number; unitPrice?: number }[]; notes?: string; dueAt?: string; validUntil?: string; deliveryAddress?: string; currency?: string; fxRate?: number }) => req<Doc>('POST', '/documents', b),
   convertDoc: (id: string) => req<Doc>('POST', `/documents/${id}/convert`),
   payDoc: (id: string, b: { amount: number; method: string; reference?: string; clientRef: string }) => req<Doc>('POST', `/documents/${id}/payments`, b),
   jobs: (q = '') => req<DeliveryJob[]>('GET', `/jobs${q}`),

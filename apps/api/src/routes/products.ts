@@ -10,7 +10,7 @@ const fields = z.object({
   costPrice: z.number().nonnegative().optional(), trackStock: z.boolean().optional(), stock: z.number().int().nonnegative().optional(),
   warehouseStock: z.number().int().nonnegative().optional(), lowStockAt: z.number().int().nonnegative().optional(), available: z.boolean().optional(),
   sku: z.string().regex(/^[A-Za-z0-9._\-/]{1,40}$/).optional(), group: z.string().max(60).optional(), size: z.string().max(60).optional(), finish: z.string().max(60).optional(),
-  unit: z.enum(['each', 'box', 'piece', 'set', 'pair']).optional(), m2PerBox: z.number().positive().max(20).optional(),
+  image: z.string().max(100_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).or(z.literal('')).optional(), unit: z.enum(['each', 'box', 'piece', 'set', 'pair']).optional(), m2PerBox: z.number().positive().max(20).optional(),
 });
 const patchSchema = fields.partial().extend({ reason: z.string().max(140).optional() });
 const importSchema = z.object({ rows: z.array(z.record(z.string())).max(MAX_IMPORT_ROWS), rowNumbers: z.array(z.number().int()).optional(), dryRun: z.boolean().optional() });
@@ -26,7 +26,7 @@ export function registerProducts(app: Express, { repo, now, auth }: Ctx) {
 
   app.post('/products', auth, require_('product:write'), async (q, r) => {
     const s = q.session!; const p = fields.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
-    const prod: Product = { ...DEFAULTS, ...stripUndefined(p.data), id: randomUUID() };
+    const prod: Product = { ...DEFAULTS, ...stripUndefined(p.data), id: randomUUID() }; if (!prod.image) delete prod.image;
     if (badTile(prod)) return r.status(400).json({ error: 'm2_needs_box' });
     if (await skuTaken(s.businessId, prod.sku)) return r.status(409).json({ error: 'sku_taken', sku: prod.sku });
     await repo.saveProduct(s.businessId, prod);
@@ -39,6 +39,7 @@ export function registerProducts(app: Express, { repo, now, auth }: Ctx) {
     const s = q.session!; const p = patchSchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
     const cur = await repo.getProduct(s.businessId, q.params.id); if (!cur) return r.status(404).json({ error: 'not_found' });
     const { reason, ...patch } = p.data; const next: Product = { ...cur, ...stripUndefined(patch) };
+    if (!next.image) delete next.image;   // empty means remove
     if (badTile(next)) return r.status(400).json({ error: 'm2_needs_box' });
     if (await skuTaken(s.businessId, next.sku, cur.id)) return r.status(409).json({ error: 'sku_taken', sku: next.sku });
     await repo.saveProduct(s.businessId, next);

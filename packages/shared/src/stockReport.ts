@@ -4,6 +4,7 @@ import type { Order, Product } from './types';
 
 export type StockFlag = 'out' | 'move' | 'low' | 'reorder' | 'slow' | 'dead';
 export interface StockRow {
+  sourcing?: 'local' | 'foreign';
   id: string; name: string; variant: string; sku?: string; unit: string;
   showroom: number; warehouse: number; total: number; lowStockAt: number;
   sold30: number; sold90: number; perDay: number; coverDays: number | null;   // null = nothing sold lately, so no way to estimate
@@ -52,7 +53,7 @@ export function buildStockReport(i: { products: Product[]; orders: Order[]; docs
     }
     const moveQty = flags.includes('move') ? Math.min(warehouse, Math.max(1, Math.ceil(Math.max(perDay * 30, p.lowStockAt * 2) - showroom))) : 0;
     const reorderQty = flags.includes('out') || flags.includes('low') || flags.includes('reorder') ? Math.max(1, Math.ceil(Math.max(perDay * 30, p.lowStockAt * 2) - total)) : 0;
-    rows.push({ id: p.id, name: p.name, variant: [p.size, p.finish].filter(Boolean).join(' · '), sku: p.sku, unit: p.unit ?? 'each', showroom, warehouse, total, lowStockAt: p.lowStockAt,
+    rows.push({ sourcing: p.sourcing, id: p.id, name: p.name, variant: [p.size, p.finish].filter(Boolean).join(' · '), sku: p.sku, unit: p.unit ?? 'each', showroom, warehouse, total, lowStockAt: p.lowStockAt,
       sold30: Math.max(0, a.q30), sold90: Math.max(0, a.q90), perDay: Math.round(perDay * 100) / 100, coverDays: cover === null ? null : Math.round(cover), lastSold: a.last,
       costValue: fromPesewas(Math.round(total * toPesewas(p.costPrice))), retailValue: fromPesewas(Math.round(total * toPesewas(p.price))), flags, moveQty, reorderQty, revenue30: fromPesewas(Math.max(0, a.rev30)) });
   }

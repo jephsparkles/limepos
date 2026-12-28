@@ -19,9 +19,11 @@ export interface Product {
   stock: number;            // sellable stock at the showroom / counter. Sales deduct from here
   warehouseStock?: number;  // second location; moved to the showroom with a transfer
   lowStockAt: number; available: boolean;
+  image?: string;           // small picture (data URL), shown on quotes and invoices
+  sourcing?: 'local' | 'foreign';   // where it was last bought from
 }
 export interface TaxRate { name: string; rate: number }   // rate in percent, e.g. 15
-export interface Business { id: string; name: string; type: BusinessType; phone?: string; address?: string; email?: string; tin?: string; paymentInfo?: string; taxes?: TaxRate[]; logo?: string; brandColor?: string; createdAt: string; ownerUid?: string }
+export interface Business { id: string; terms?: string; name: string; type: BusinessType; phone?: string; address?: string; email?: string; tin?: string; paymentInfo?: string; taxes?: TaxRate[]; logo?: string; brandColor?: string; createdAt: string; ownerUid?: string }
 export interface Customer { id: string; name: string; kind: CustomerKind; phone?: string; email?: string; address?: string; notes?: string; createdAt: string; createdBy: string }
 export interface StaffMember { uid: string; name: string; email: string; role: Role; disabled: boolean; grants?: Grant[]; createdAt: string }
 /** Append-only record of stock changes that are not sales. */

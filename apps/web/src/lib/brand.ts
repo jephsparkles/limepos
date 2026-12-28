@@ -49,3 +49,14 @@ export async function shrinkLogo(file: File): Promise<string> {
     return out;
   } finally { URL.revokeObjectURL(url); }
 }
+/** A small product picture for quotes and invoices: at most 160px, JPEG, kept well under the 100k limit. */
+export async function shrinkPhoto(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Choose a picture file (PNG or JPG).');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That picture could not be read. Try a PNG or JPG.')); i.src = url; });
+    const k = Math.min(1, 160 / Math.max(img.width, img.height)); const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.8);
+  } finally { URL.revokeObjectURL(url); }
+}
