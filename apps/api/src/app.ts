@@ -16,6 +16,7 @@ import { registerDocuments } from './routes/documents';
 import { registerJobs } from './routes/jobs';
 import { registerPurchasing } from './routes/purchasing';
 import { registerAccounting } from './routes/accounting';
+import { registerAnnouncements } from './routes/announcements';
 
 const itemSchema = z.object({ productId: z.string(), qty: z.number().int().positive().max(999), note: z.string().max(140).optional() });
 const orderSchema = z.object({
@@ -29,7 +30,7 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
 };
 const DELAY_MINUTES = 30;
 
-export interface AppOptions { now?: () => Date; authAdmin?: AuthAdmin; identity?: IdentityVerifier }
+export interface AppOptions { platformAdmins?: string[]; now?: () => Date; authAdmin?: AuthAdmin; identity?: IdentityVerifier }
 export function createApp(repo: Repo, verifier: Verifier, opts: AppOptions = {}) {
   const now = opts.now ?? (() => new Date());
   const app = express();
@@ -40,8 +41,8 @@ export function createApp(repo: Repo, verifier: Verifier, opts: AppOptions = {})
   const auth = authenticate(verifier);
 
   const identityVerifier = opts.identity ?? devIdentity;
-  const ctx: Ctx = { repo, now, auth, authAdmin: opts.authAdmin ?? new MemoryAuthAdmin(), identity: authenticateIdentity(identityVerifier), identityVerifier };
-  registerBusiness(app, ctx); registerProducts(app, ctx); registerCustomers(app, ctx); registerStaff(app, ctx); registerDocuments(app, ctx); registerJobs(app, ctx); registerPurchasing(app, ctx); registerAccounting(app, ctx);
+  const ctx: Ctx = { repo, now, auth, authAdmin: opts.authAdmin ?? new MemoryAuthAdmin(), identity: authenticateIdentity(identityVerifier), identityVerifier, platformAdmins: (opts.platformAdmins ?? (process.env.PLATFORM_ADMIN_EMAILS ?? '').split(',')).map(x => x.trim().toLowerCase()).filter(Boolean) };
+  registerBusiness(app, ctx); registerProducts(app, ctx); registerCustomers(app, ctx); registerStaff(app, ctx); registerDocuments(app, ctx); registerJobs(app, ctx); registerPurchasing(app, ctx); registerAccounting(app, ctx); registerAnnouncements(app, ctx);
 
   // ---- orders. attendant is ALWAYS taken from the session, never from the request body.
   app.post('/orders', auth, require_('order:create'), async (q, r) => {

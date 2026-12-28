@@ -22,6 +22,9 @@ export interface Product {
   image?: string;           // small picture (data URL), shown on quotes and invoices
   sourcing?: 'local' | 'foreign';   // where it was last bought from
 }
+/** A notice from Lime POS to every business: maintenance, a new feature, or an offer. Shown in the sidebar and controlled only by the platform owner. */
+export type AnnouncementKind = 'maintenance' | 'feature' | 'offer' | 'notice';
+export interface Announcement { id: string; kind: AnnouncementKind; title: string; body?: string; linkUrl?: string; linkLabel?: string; startsAt?: string; endsAt?: string; active: boolean; createdAt: string; updatedAt: string }
 export interface TaxRate { name: string; rate: number }   // rate in percent, e.g. 15
 export interface Business { id: string; terms?: string; name: string; type: BusinessType; phone?: string; address?: string; email?: string; tin?: string; paymentInfo?: string; taxes?: TaxRate[]; logo?: string; brandColor?: string; createdAt: string; ownerUid?: string }
 export interface Customer { id: string; name: string; kind: CustomerKind; phone?: string; email?: string; address?: string; notes?: string; createdAt: string; createdBy: string }
@@ -46,4 +49,4 @@ export interface PaymentEntry {
 export interface IssueFlag { id: string; orderId: string; type: 'delay' | 'complaint' | 'void'; note: string; attendantId: string; at: string }
 /** Extra things management can switch on for a staff member. 'invoicing' lets an attendant create quotes and invoices and take payments on them. */
 export type Grant = 'invoicing';
-export interface Session { uid: string; businessId: string; name: string; role: Role; grants?: Grant[] }
+export interface Session { uid: string; businessId: string; name: string; role: Role; grants?: Grant[]; platform?: boolean }

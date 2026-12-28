@@ -22,7 +22,7 @@ async function main() {
     const identity: IdentityVerifier = async t => {
       const hit = cache.get(t); if (hit && Date.now() - hit.at < 60_000) return hit.id;
       let id: Identity | null = null;
-      try { const d = await getAuth().verifyIdToken(t, true); id = { uid: d.uid, name: d.name ?? d.email ?? d.uid, email: d.email, role: d.role as Role | undefined, businessId: d.businessId as string | undefined }; } catch { id = null; }
+      try { const d = await getAuth().verifyIdToken(t, true); id = { uid: d.uid, name: d.name ?? d.email ?? d.uid, email: d.email, emailVerified: d.email_verified === true, role: d.role as Role | undefined, businessId: d.businessId as string | undefined }; } catch { id = null; }
       if (cache.size > 5000) cache.clear(); cache.set(t, { at: Date.now(), id }); return id;
     };
     const verifier: Verifier = async t => { const i = await identity(t); return i?.role && i.businessId ? { uid: i.uid, name: i.name, role: i.role, businessId: i.businessId } : null; };

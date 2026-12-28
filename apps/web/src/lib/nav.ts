@@ -13,12 +13,13 @@ export const GROUPS: { id: string; label: string; icon: IconName; tabs: Tab[]; s
   { id: 'facilities', label: 'Facilities', icon: 'building', tabs: ['facilities'], soon: true },
   { id: 'reports', label: 'Reports & Analytics', icon: 'chart', tabs: ['reports'] },
   { id: 'settings', label: 'Settings', icon: 'gear', tabs: ['settings'] },
+  { id: 'platform', label: 'Platform', icon: 'gear', tabs: ['platform'] },
   { id: 'help', label: 'Help & Support', icon: 'help', tabs: ['help'] },
 ];
 export const TAB_ICON: Partial<Record<Tab, IconName>> = { counter: 'cart', kitchen: 'cook', documents: 'doc', customers: 'user', jobs: 'truck' };
 export interface NavGroup { id: string; label: string; icon: IconName; soon?: boolean; tabs: { id: Tab; label: string }[] }
-export function navFor(role: Role, modules: Module[], grants?: readonly Grant[]): NavGroup[] {
-  const vis = tabsFor(role, modules, grants);
+export function navFor(role: Role, modules: Module[], grants?: readonly Grant[], platform?: boolean): NavGroup[] {
+  const vis = tabsFor(role, modules, grants, platform);
   return GROUPS.map(g => ({ id: g.id, label: g.label, icon: g.icon, soon: g.soon, tabs: g.tabs.map(id => vis.find(t => t.id === id)).filter(Boolean).map(t => ({ id: t!.id, label: t!.label })) })).filter(g => g.tabs.length > 0);
 }
 export const groupOf = (tab: Tab) => GROUPS.find(g => g.tabs.includes(tab));

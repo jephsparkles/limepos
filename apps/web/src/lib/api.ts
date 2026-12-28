@@ -1,4 +1,4 @@
-import type { Overview, StockReport, Grant, Expense, Financials, PurchaseOrder, Supplier, Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
+import type { Announcement, Overview, StockReport, Grant, Expense, Financials, PurchaseOrder, Supplier, Job as DeliveryJob, JobStatus, JobType, Doc, DocKind, Business, Customer, Module, Order, Product, Session, StaffMember, StockMove, ImportPlan } from '@limepos/shared';
 import { flush, type Job, type SendResult } from './outbox';
 import { submitSale } from './sale';
 import { cachedName } from './catalogue';
@@ -15,6 +15,7 @@ const send = async (path: string, body: unknown): Promise<SendResult> => { const
 
 const req = async <T,>(method: string, path: string, body?: unknown) => json<T>(await call(method, path, body));
 export interface BizInfo { business: Business; modules: Module[]; grants?: Grant[] }
+export type AnnouncementInput = Pick<Announcement, 'kind' | 'title' | 'active'> & Partial<Pick<Announcement, 'body' | 'linkUrl' | 'linkLabel' | 'startsAt' | 'endsAt'>>;
 export type ProductInput = Partial<Omit<Product, 'id'>> & { reason?: string };
 export type ImportSummary = Pick<ImportPlan, 'errors' | 'warnings'> & { creates: number; updates: number };
 
@@ -30,6 +31,11 @@ export const api = {
   createJob: (b: { type: JobType; customerId: string; invoiceId?: string; siteAddress?: string; scheduledFor: string; timeSlot?: string; assigneeUid?: string; notes?: string }) => req<DeliveryJob>('POST', '/jobs', b),
   editJob: (id: string, b: { siteAddress?: string; scheduledFor?: string; timeSlot?: string; assigneeUid?: string | null; notes?: string }) => req<DeliveryJob>('PATCH', `/jobs/${id}`, b),
   jobStatus: (id: string, b: { status: JobStatus; note?: string; receivedBy?: string }) => req<DeliveryJob>('POST', `/jobs/${id}/status`, b),
+  announcements: () => req<Announcement[]>('GET', '/announcements'),
+  platformMe: () => req<{ admin: boolean }>('GET', '/platform/me'),
+  platformAnnouncements: () => req<Announcement[]>('GET', '/platform/announcements'),
+  saveAnnouncement: (b: AnnouncementInput, id?: string) => id ? req<Announcement>('PUT', `/platform/announcements/${id}`, b) : req<Announcement>('POST', '/platform/announcements', b),
+  deleteAnnouncement: (id: string) => req<{ ok: boolean }>('DELETE', `/platform/announcements/${id}`),
   suppliers: () => req<Supplier[]>('GET', '/suppliers'),
   addSupplier: (b: Partial<Supplier>) => req<Supplier>('POST', '/suppliers', b),
   editSupplier: (id: string, b: Partial<Supplier>) => req<Supplier>('PATCH', `/suppliers/${id}`, b),

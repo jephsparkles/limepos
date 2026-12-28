@@ -56,14 +56,14 @@ export function Settings({ biz, onSaved }: { biz: Business; onSaved: (b: BizInfo
       </section>
       <section className="card" style={{ display: 'grid', gap: 10 }}>
         <h3 className="display" style={{ margin: 0 }}>Taxes added to quotes and invoices</h3>
-        <p className="hint" style={{ margin: 0 }}>Each tax is a percentage of the subtotal. Check the current rates with your accountant or GRA, then enter them here. Leave empty if you do not charge tax.</p>
+        <p className="hint" style={{ margin: 0 }}>Each tax is a percentage of the subtotal. You decide every tax and rate: add as many as you need (up to 10), change a rate whenever the law changes, or remove one. Check current rates with your accountant or GRA. Leave empty if you do not charge tax.</p>
         {taxes.map((t, i) => (
           <div key={i} className="row" style={{ justifyContent: 'flex-start' }}>
             <input className="field" aria-label={`Tax name ${i + 1}`} value={t.name} onChange={e => { setOk(false); setTaxes(taxes.map((x, j) => j === i ? { ...x, name: e.target.value } : x)); }} placeholder="VAT" style={{ maxWidth: 220 }} />
             <input className="field mono" aria-label={`Tax rate ${i + 1} percent`} inputMode="decimal" value={t.rate} onChange={e => { setOk(false); setTaxes(taxes.map((x, j) => j === i ? { ...x, rate: e.target.value } : x)); }} placeholder="15" style={{ maxWidth: 100 }} /><span>%</span>
             <button type="button" className="linkbtn" onClick={() => setTaxes(taxes.filter((_, j) => j !== i))}>Remove</button>
           </div>))}
-        {taxes.length < 5 && <button type="button" className="btn ghost small" style={{ justifySelf: 'start' }} onClick={() => setTaxes([...taxes, { name: '', rate: '' }])}>Add a tax</button>}
+        {taxes.length < 10 && <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}><button type="button" className="btn ghost small" onClick={() => setTaxes([...taxes, { name: '', rate: '' }])}>Add a tax</button><span className="hint">or start from:</span>{['VAT', 'NHIL', 'GETFund Levy', 'COVID-19 Levy', 'Tourism Levy', 'Withholding Tax'].filter(n => !taxes.some(t => t.name.trim().toLowerCase() === n.toLowerCase())).map(n => <button key={n} type="button" className="pill" onClick={() => { setOk(false); setTaxes([...taxes, { name: n, rate: '' }]); }}>{n}</button>)}</span>}
         {badTax && <span className="err-text">Each tax needs a name and a rate from 0 to 100.</span>}
       </section>
       {err && <div className="msg err" role="alert">{err}</div>}{ok && <div className="msg ok" role="status">Saved.</div>}

@@ -1,12 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
 import { can, canWithGrants, type Grant, type Permission, type Role, type Session } from '@limepos/shared';
-export interface Identity { uid: string; name: string; email?: string; role?: Role; businessId?: string }
+export interface Identity { uid: string; name: string; email?: string; role?: Role; businessId?: string; emailVerified?: boolean }
 declare module 'express-serve-static-core' { interface Request { session?: Session; identity?: Identity } }
 /** Like Verifier, but also accepts a signed-in user who has no business yet (needed for signup). */
 export type IdentityVerifier = (token: string) => Promise<Identity | null>;
 export const devIdentity: IdentityVerifier = async (t) => {            // "dev:<uid>:<name>:<role|none>:<businessId|none>"
   const [p, uid, name, role, businessId] = t.split(':'); if (p !== 'dev' || !uid) return null;
-  return { uid, name: name || uid, email: `${uid}@dev.local`, role: role && role !== 'none' ? role as Role : undefined, businessId: businessId && businessId !== 'none' ? businessId : undefined };
+  return { uid, name: name || uid, email: `${uid}@dev.local`, emailVerified: true, role: role && role !== 'none' ? role as Role : undefined, businessId: businessId && businessId !== 'none' ? businessId : undefined };
 };
 export const authenticateIdentity = (v: IdentityVerifier) => async (req: Request, res: Response, next: NextFunction) => {
   const h = req.headers.authorization ?? ''; const i = h.startsWith('Bearer ') ? await v(h.slice(7)) : null;

@@ -1,7 +1,7 @@
 import type { Grant, Module, Role } from '@limepos/shared';
-export type Tab = 'dashboard' | 'profile' | 'counter' | 'documents' | 'jobs' | 'purchasing' | 'accounting' | 'settings' | 'kitchen' | 'products' | 'stockreport' | 'customers' | 'staff' | 'reports' | 'facilities' | 'help';
+export type Tab = 'dashboard' | 'profile' | 'counter' | 'documents' | 'jobs' | 'purchasing' | 'accounting' | 'settings' | 'kitchen' | 'products' | 'stockreport' | 'customers' | 'staff' | 'reports' | 'facilities' | 'help' | 'platform';
 const ALL: Role[] = ['owner', 'manager', 'attendant', 'kitchen'];
-const DEFS: { id: Tab; label: string; roles: Role[]; module?: Module; grant?: Grant }[] = [
+const DEFS: { id: Tab; label: string; roles: Role[]; module?: Module; grant?: Grant; platform?: boolean }[] = [
   { id: 'dashboard', label: 'Dashboard', roles: ['owner', 'manager'], module: 'dashboard' },
   { id: 'counter', label: 'Sell', roles: ['owner', 'manager', 'attendant'], module: 'counter' },
   { id: 'kitchen', label: 'Kitchen', roles: ALL, module: 'kitchen' },
@@ -16,8 +16,9 @@ const DEFS: { id: Tab; label: string; roles: Role[]; module?: Module; grant?: Gr
   { id: 'reports', label: 'Reports & analytics', roles: ['owner', 'manager'] },
   { id: 'facilities', label: 'Facilities', roles: ['owner', 'manager'] },
   { id: 'settings', label: 'Settings', roles: ['owner'], module: 'settings' },
+  { id: 'platform', label: 'Platform notices', roles: ALL, platform: true },
   { id: 'help', label: 'Help & support', roles: ALL },
 ];
 /** Tabs a person sees: their role allows it AND their business type includes the module (a showroom never sees Kitchen). */
-export const tabsFor = (role: Role, modules: Module[], grants?: readonly Grant[]) => DEFS.filter(t => (t.roles.includes(role) || (role === 'attendant' && !!t.grant && !!grants?.includes(t.grant))) && (!t.module || modules.includes(t.module)));
-export const defaultTab = (role: Role, modules: Module[], grants?: readonly Grant[]): Tab => tabsFor(role, modules, grants)[0]?.id ?? 'counter';
+export const tabsFor = (role: Role, modules: Module[], grants?: readonly Grant[], platform?: boolean) => DEFS.filter(t => (!t.platform || !!platform) && (t.roles.includes(role) || (role === 'attendant' && !!t.grant && !!grants?.includes(t.grant))) && (!t.module || modules.includes(t.module)));
+export const defaultTab = (role: Role, modules: Module[], grants?: readonly Grant[], platform?: boolean): Tab => tabsFor(role, modules, grants, platform)[0]?.id ?? 'counter';

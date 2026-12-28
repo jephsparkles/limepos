@@ -38,7 +38,7 @@ export function Dashboard({ me, modules, go }: { me: Session; modules: Module[];
     return rows.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
   }, [orders, docs]);
   const j = useMemo(() => { if (!jobs) return null; const month = todayIso().slice(0, 7); return { sched: jobs.filter(x => x.status === 'scheduled').length, going: jobs.filter(x => x.status === 'in_progress').length, done: jobs.filter(x => x.status === 'done' && (x.completedAt ?? '').startsWith(month)).length, upcoming: jobs.filter(x => (x.status === 'scheduled' || x.status === 'in_progress') && x.scheduledFor >= todayIso()).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor)).slice(0, 4) }; }, [jobs]);
-  const modTiles = navFor(me.role, modules, me.grants).filter(g => !['dashboard', 'settings', 'help'].includes(g.id));
+  const modTiles = navFor(me.role, modules, me.grants, me.platform).filter(g => !['dashboard', 'settings', 'help', 'platform'].includes(g.id));
   const pct = (n: number, t: number) => (t ? Math.round(n / t * 100) : 0);
   const first = me.name.split(' ')[0];
 

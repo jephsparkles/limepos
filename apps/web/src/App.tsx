@@ -29,6 +29,8 @@ import { injectBrand } from './lib/brand';
 import { Icon } from './components/Icon';
 import { GlobalSearch, Bell } from './components/TopBar';
 import { groupOf, navFor } from './lib/nav';
+import { Platform } from './screens/Platform';
+import { SideNotice } from './components/SideNotice';
 import { Jobs } from './screens/Jobs';
 import { Purchasing } from './screens/Purchasing';
 import { Accounting } from './screens/Accounting';
@@ -62,7 +64,8 @@ export function App() {
   const [rejected, setRejected] = useState<Rejected[]>(rejectedList());
   const refresh = () => { setQueued(pending()); setRejected(rejectedList()); };
   const grantsKey = biz && biz !== 'missing' ? JSON.stringify(biz.grants ?? []) : '';
-  const me = useMemo<Session | null>(() => (meRaw ? { ...meRaw, grants: grantsKey ? JSON.parse(grantsKey) : undefined } : null), [meRaw, grantsKey]);
+  const [platform, setPlatform] = useState(false);
+  const me = useMemo<Session | null>(() => (meRaw ? { ...meRaw, grants: grantsKey ? JSON.parse(grantsKey) : undefined, platform } : null), [meRaw, grantsKey, platform]);
   const online = useOnline();
   const brandColor = biz && biz !== 'missing' ? biz.business.brandColor : undefined;
   useEffect(() => { injectBrand(brandColor); }, [brandColor, tab]);   // re-applied on every screen change so an unsaved preview in Settings never sticks
@@ -87,6 +90,7 @@ export function App() {
   }, [recheck]);
   // Which screens a business gets depends on its type, so load that first. Cached copy keeps the till working offline.
   const [bizTry, setBizTry] = useState(0);
+  useEffect(() => { if (!meRaw) { setPlatform(false); return; } let live = true; api.platformMe().then(x => live && setPlatform(x.admin)).catch(() => live && setPlatform(false)); return () => { live = false; }; }, [meRaw?.uid]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!me) return; let live = true; setBizErr('');
     api.business().then(b => { if (!live) return; try { localStorage.setItem(BIZ_CACHE, JSON.stringify(b)); } catch { /* optional */ } setBiz(b); })
@@ -127,9 +131,9 @@ export function App() {
       <p role="status">Your owner has not finished setting up the business yet. Ask them to sign in and complete setup, then check again.</p>
       <button className="btn" onClick={() => setBizTry(n => n + 1)}>Check again</button><button className="btn ghost" onClick={logOut}>Sign out</button>
     </main>);
-  const tabs = tabsFor(me.role, modules, me.grants);
+  const tabs = tabsFor(me.role, modules, me.grants, me.platform);
   const canSell = tabs.some(t => t.id === 'counter');
-  const groups = navFor(me.role, modules, me.grants); const activeGroup = groupOf(tab) ? groups.find(g => g.id === groupOf(tab)!.id) : undefined;
+  const groups = navFor(me.role, modules, me.grants, me.platform); const activeGroup = groupOf(tab) ? groups.find(g => g.id === groupOf(tab)!.id) : undefined;
   return (
     <div className={`shell${menuOpen ? ' menu-open' : ''}`}>
       <div className="body">
@@ -138,7 +142,7 @@ export function App() {
         <nav aria-label="Main" className="sidelist">
           {groups.map(g => { const on = activeGroup?.id === g.id; return <button key={g.id} className="navitem" aria-current={on ? 'page' : undefined} onClick={() => { setTab(g.tabs[0].id); if (matchMedia('(max-width:720px)').matches && g.tabs.length === 1) setMenuOpen(false); }}><Icon name={g.icon} size={22} /><span>{g.label}</span>{g.soon && <small className="soon-tag">soon</small>}</button>; })}
         </nav>
-        <div className="promo" aria-hidden="true"><b>Juice the <span>profits</span> out of your business.</b></div>
+        <SideNotice />
       </aside>
         {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
         <div className="content">
@@ -179,6 +183,7 @@ export function App() {
       {tab === 'stockreport' && can(me.role, 'report:view') && <StockReportScreen modules={modules} go={setTab} />}
       {tab === 'reports' && can(me.role, 'report:view') && <Reports me={me} modules={modules} go={setTab} />}
       {tab === 'facilities' && <Facilities />}
+      {tab === 'platform' && me.platform && <Platform />}
       {tab === 'help' && <Help me={me} go={setTab} />}
       {tab === 'profile' && <Profile me={me} business={biz.business.name} onRenamed={n => setMe({ ...me, name: n })} />}
       {tab === 'dashboard' && can(me.role, 'report:view') && <Dashboard me={me} modules={modules} go={setTab} />}

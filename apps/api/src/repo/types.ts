@@ -1,4 +1,4 @@
-import type { Business, Customer, Doc, Expense, Job, PurchaseOrder, Supplier, IssueFlag, Order, PaymentEntry, Product, StaffMember, StockMove } from '@limepos/shared';
+import type { Announcement, Business, Customer, Doc, Expense, Job, PurchaseOrder, Supplier, IssueFlag, Order, PaymentEntry, Product, StaffMember, StockMove } from '@limepos/shared';
 /** Storage boundary. Memory impl for dev/tests; Firestore impl for production. */
 export interface Repo {
   listProducts(biz: string): Promise<Product[]>;
@@ -10,6 +10,9 @@ export interface Repo {
   listExpenses(biz: string): Promise<Expense[]>;
   getExpense(biz: string, id: string): Promise<Expense | undefined>;
   saveExpense(biz: string, e: Expense): Promise<void>;
+  listAnnouncements(): Promise<Announcement[]>;
+  saveAnnouncement(a: Announcement): Promise<void>;
+  deleteAnnouncement(id: string): Promise<void>;
   listSuppliers(biz: string): Promise<Supplier[]>;
   getSupplier(biz: string, id: string): Promise<Supplier | undefined>;
   saveSupplier(biz: string, s: Supplier): Promise<void>;

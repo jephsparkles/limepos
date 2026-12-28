@@ -8,7 +8,7 @@ import type { Ctx } from './ctx';
 const typeEnum = z.enum(['restaurant', 'shop', 'showroom']);
 const putSchema = z.object({ name: z.string().trim().min(2).max(80), type: typeEnum, phone: z.string().max(30).optional(), address: z.string().max(300).optional(), email: z.string().email().max(120).optional().or(z.literal('')), tin: z.string().max(40).optional(), paymentInfo: z.string().max(300).optional(), terms: z.string().max(2000).optional(),
   logo: z.string().max(150_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).or(z.literal('')).optional(), brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).or(z.literal('')).optional(),
-  taxes: z.array(z.object({ name: z.string().trim().min(1).max(30), rate: z.number().min(0).max(100) })).max(5).optional() });
+  taxes: z.array(z.object({ name: z.string().trim().min(1).max(30), rate: z.number().min(0).max(100) })).max(10).optional() });
 const signupSchema = z.object({ businessName: z.string().trim().min(2).max(80), type: typeEnum });
 const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'business';
 
