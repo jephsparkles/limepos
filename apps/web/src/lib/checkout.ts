@@ -1,4 +1,4 @@
-import { fmtGHS, type PaymentMethod } from '@limepos/shared';
+import { fmtGHS, METHOD_INFO, type PaymentMethod } from '@limepos/shared';
 
 /** Parses what a cashier types: "150", "150.5", "150,50", " 1 50 ". Returns null if not a money amount. */
 export function parseAmount(s: string): number | null {
@@ -27,5 +27,5 @@ export function blockReason(i: BlockInput): string | null {
     if (i.received < i.total) return `Cash received is short by ${fmtGHS(i.total - i.received)}.`;
     return null;
   }
-  return i.reference.trim().length >= 4 ? null : `Enter the ${i.method === 'momo' ? 'MoMo transaction ID' : 'card approval code'} (at least 4 characters).`;
+  return i.reference.trim().length >= 4 ? null : `Enter the ${METHOD_INFO[i.method].ref} (at least 4 characters).`;
 }

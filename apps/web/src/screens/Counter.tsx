@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { orderTotal, changeDue, fmtGHS, type Business, type Customer, type Module, type PaymentMethod, type Product, type Session } from '@limepos/shared';
+import { orderTotal, changeDue, fmtGHS, canWithGrants, PAYMENT_METHODS, METHOD_INFO, type Business, type Customer, type Module, type PaymentMethod, type Product, type Session } from '@limepos/shared';
 import { api, sendSale } from '../lib/api';
 import { newRef } from '../lib/outbox';
 import { readCatalogue, writeCatalogue, variantOf } from '../lib/catalogue';
@@ -10,7 +10,8 @@ import { blockReason, normalizePhone, parseAmount, quickCash } from '../lib/chec
 interface Line { productId: string; qty: number }
 type Mode = 'counter' | 'table';
 const TABLES = Array.from({ length: 12 }, (_, i) => `T${i + 1}`);   // TODO: load from business settings when the tables API exists
-const METHODS: { id: PaymentMethod; label: string }[] = [{ id: 'cash', label: 'Cash' }, { id: 'momo', label: 'MoMo' }, { id: 'card', label: 'Card' }];
+type Pay = PaymentMethod | 'credit';   // credit is not money received: it makes an invoice the customer pays later
+const METHODS: { id: Pay; label: string }[] = [...PAYMENT_METHODS.map(id => ({ id, label: METHOD_INFO[id].short })), { id: 'credit', label: 'Credit' }];
 
 export function Counter({ me, modules, business, onChange }: { me: Session; modules: Module[]; business: Business; onChange: () => void }) {
   const tablesOn = modules.includes('tables');   // restaurants only
@@ -19,7 +20,7 @@ export function Counter({ me, modules, business, onChange }: { me: Session; modu
   const [cat, setCat] = useState('All'); const [q, setQ] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const [mode, setMode] = useState<Mode>('counter'); const [table, setTable] = useState('');
-  const [method, setMethod] = useState<PaymentMethod>('cash'); const [receivedText, setReceivedText] = useState(''); const [reference, setReference] = useState('');
+  const [method, setMethod] = useState<Pay>('cash'); const [receivedText, setReceivedText] = useState(''); const [reference, setReference] = useState('');
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [phone, setPhone] = useState(''); const [phoneTouched, setPhoneTouched] = useState(false);
   const [notice, setNotice] = useState(''); const [undo, setUndo] = useState<Line[] | null>(null);
@@ -54,7 +55,8 @@ export function Counter({ me, modules, business, onChange }: { me: Session; modu
   const qtyOf = (id: string) => live.find(l => l.productId === id)?.qty ?? 0;
   const phoneRes = normalizePhone(customer ? '' : phone); const phoneOk = phoneRes.ok;
   const rec = parseAmount(receivedText);
-  const block = blockReason({ hasItems: live.length > 0, mode, table, method, total, received: rec, receivedText, reference, phoneOk });
+  const credit = method === 'credit' && mode === 'counter';
+  const block = credit ? (live.length === 0 ? 'Tap a product to start an order.' : !customer ? 'Choose a registered customer to sell on credit.' : null) : blockReason({ hasItems: live.length > 0, mode, table, method: method === 'credit' ? 'cash' : method, total, received: rec, receivedText, reference, phoneOk });
 
   const touch = () => { attempt.current = null; setError(''); setDone(null); };       // any change to the sale starts a fresh attempt
   const flash = (msg: string, restore?: Line[]) => { setNotice(msg); setUndo(restore ?? null); };
@@ -76,8 +78,17 @@ export function Counter({ me, modules, business, onChange }: { me: Session; modu
     try {
       attempt.current ??= { id: crypto.randomUUID(), orderRef: newRef(), payRef: newRef() };
       const a = attempt.current;
+      if (credit) {
+        const due = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+        try {
+          const d = await api.createDoc({ kind: 'invoice', customerId: customer!.id, lines: live.map(l => ({ productId: l.productId, qty: l.qty })), dueAt: due });
+          setDone({ text: `On credit: invoice ${d.number} for ${customer!.name}, ${fmtGHS(d.total)}, due ${due}. It is now in Customer receivables.`, queued: false });
+          attempt.current = null; setLines([]); setReceivedText(''); setReference(''); setPhone(''); setPhoneTouched(false); setCustomer(null); setCartOpen(false); setMethod('cash'); onChange(); refresh();
+        } catch (e) { setError((e as { body?: { error?: string } }).body?.error === 'insufficient_stock' ? 'Not enough stock for one of the items.' : 'The credit sale could not be saved. Check your connection and try again.'); }
+        return;
+      }
       const order = { id: a.id, clientRef: a.orderRef, kind: mode, table: mode === 'table' ? table : undefined, customerId: customer?.id, customerPhone: !customer && phoneRes.ok ? phoneRes.value : undefined, items: live.map(l => ({ productId: l.productId, qty: l.qty })) };
-      const payment = mode === 'table' ? null : { clientRef: a.payRef, method, amount: method === 'cash' ? rec! : total, reference: method === 'cash' ? undefined : reference.trim() };
+      const payment = mode === 'table' ? null : { clientRef: a.payRef, method: method as PaymentMethod, amount: method === 'cash' ? rec! : total, reference: method === 'cash' ? undefined : reference.trim() };
       const r = await sendSale(order, payment, id => byId.get(id)?.name ?? 'an item');
       if (r.kind === 'rejected') { setError(r.step === 'payment' ? `The order was saved but the payment was refused: ${r.message}` : r.message); return; }
       const change = mode === 'counter' && method === 'cash' ? changeDue(total, rec!) : undefined;
@@ -88,7 +99,7 @@ export function Counter({ me, modules, business, onChange }: { me: Session; modu
     } finally { busyRef.current = false; setBusy(false); }
   }
   const onEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); finish(); } };
-  const label = mode === 'table' ? 'Send to kitchen & bar' : `Complete sale · ${fmtGHS(total)}`;
+  const label = mode === 'table' ? 'Send to kitchen & bar' : credit ? 'Create credit invoice' : `Complete sale · ${fmtGHS(total)}`;
 
   return (
     <div className="layout counter">
@@ -177,9 +188,11 @@ export function Counter({ me, modules, business, onChange }: { me: Session; modu
 
           {mode === 'counter' && <>
             <div role="group" aria-label="Payment method" className="seg">
-              {METHODS.map(m => <button key={m.id} className="pill" aria-pressed={method === m.id} onClick={() => { touch(); setMethod(m.id); }}>{m.label}</button>)}
+              {METHODS.filter(m => m.id !== 'credit' || canWithGrants(me.role, me.grants, 'doc:write')).map(m => <button key={m.id} className="pill" aria-pressed={method === m.id} onClick={() => { touch(); setMethod(m.id); }}>{m.label}</button>)}
             </div>
-            {method === 'cash' ? (
+            {method === 'credit' ? (
+              <p className="hint" style={{ margin: 0 }}>{customer ? `${customer.name} takes the goods now and pays later. An invoice due in 30 days is created, stock is taken off, and the amount joins Customer receivables. Your taxes from Settings are added.` : 'Choose the registered customer above first. Credit sales are only for customers you have saved.'}</p>
+            ) : method === 'cash' ? (
               <div className="lbl">
                 <label htmlFor="cash-in">Cash received</label>
                 <input id="cash-in" className="field mono big-in" inputMode="decimal" autoComplete="off" value={receivedText} onChange={e => { touch(); setReceivedText(e.target.value); }} onKeyDown={onEnter} />
@@ -190,9 +203,9 @@ export function Counter({ me, modules, business, onChange }: { me: Session; modu
                 {rec !== null && rec >= total && total > 0 && <span className="okline">Change {fmtGHS(changeDue(total, rec))}</span>}
               </div>
             ) : (
-              <label className="lbl">{method === 'momo' ? 'MoMo transaction ID' : 'Card approval code'}
+              <label className="lbl">{METHOD_INFO[method as PaymentMethod].ref}
                 <input className="field mono" autoComplete="off" value={reference} onChange={e => { touch(); setReference(e.target.value); }} onKeyDown={onEnter} />
-                <span className="hint">{method === 'momo' ? 'Confirm the money arrived on your MoMo line first, then enter its ID.' : 'Enter the approval code from the card machine.'}</span>
+                <span className="hint">{method === 'momo' ? 'Confirm the money arrived on your MoMo line first, then enter its ID.' : method === 'card' ? 'Enter the approval code from the card machine.' : method === 'bank' ? 'Confirm the transfer shows in the bank account, then enter its reference.' : 'Enter the cheque number.'}</span>
               </label>
             )}
           </>}

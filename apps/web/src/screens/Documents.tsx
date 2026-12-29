@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CURRENCIES, computeTotals, fmtGHS, isOverdue, lineTotal, type Business, type Customer, type Doc, type DocKind, type Product, type Session } from '@limepos/shared';
+import { CURRENCIES, computeTotals, fmtGHS, isOverdue, lineTotal, type Business, type Customer, type Doc, type DocKind, type Product, type Session, PAYMENT_METHODS, METHOD_INFO, type PaymentMethod } from '@limepos/shared';
 import { api } from '../lib/api';
 import { errText } from '../lib/errors';
 import { parseAmount } from '../lib/checkout';
@@ -91,7 +91,7 @@ function NewDoc({ kind, biz, onCancel, onCreated }: { kind: DocKind; biz: Busine
 function DocView({ doc, biz, me, onSchedule, onBack, onChanged, onOpen }: { doc: Doc; biz: Business; me: Session; onSchedule?: (d: Doc) => void; onBack: () => void; onChanged: (d: Doc) => void; onOpen: (id: string) => void }) {
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [paying, setPaying] = useState(false); const [returning, setReturning] = useState(false); const [refunding, setRefunding] = useState(false);
   const mgr = me.role === 'owner' || me.role === 'manager';
-  const [amount, setAmount] = useState(''); const [method, setMethod] = useState<'cash' | 'momo' | 'card'>('cash'); const [ref, setRef] = useState(''); const attempt = useRef(crypto.randomUUID());
+  const [amount, setAmount] = useState(''); const [method, setMethod] = useState<PaymentMethod>('cash'); const [ref, setRef] = useState(''); const attempt = useRef(crypto.randomUUID());
   const run = async (f: () => Promise<Doc>, after?: (d: Doc) => void) => { if (busy) return; setBusy(true); setErr(''); try { const d = await f(); after ? after(d) : onChanged(d); } catch (e) { setErr(errText(e)); } finally { setBusy(false); } };
   const amt = parseAmount(amount); const payBad = amt === null || amt <= 0 || amt > doc.balance || (method !== 'cash' && ref.trim().length < 4);
   const canVoid = (me.role === 'owner' || me.role === 'manager') && doc.status !== 'void' && !doc.payments.length && doc.status !== 'accepted';
@@ -118,9 +118,9 @@ function DocView({ doc, biz, me, onSchedule, onBack, onChanged, onOpen }: { doc:
       {returning && <ReturnForm doc={doc} onCancel={() => setReturning(false)} onDone={d => { setReturning(false); onChanged(d); }} />}
       {refunding && <RefundForm doc={doc} onCancel={() => setRefunding(false)} onDone={d => { setRefunding(false); onChanged(d); }} />}
       {paying && <form className="card formgrid" aria-label="Record payment" onSubmit={e => { e.preventDefault(); if (!payBad) run(() => api.payDoc(doc.id, { amount: amt!, method, reference: method === 'cash' ? undefined : ref.trim(), clientRef: attempt.current }), d => { attempt.current = crypto.randomUUID(); setPaying(false); setRef(''); onChanged(d); }); }}>
-        <div className="lbl" role="group" aria-label="Payment method"><span>Method</span><span className="seg">{(['cash', 'momo', 'card'] as const).map(m => <button type="button" key={m} className="pill" aria-pressed={method === m} onClick={() => setMethod(m)}>{m === 'momo' ? 'MoMo' : m[0].toUpperCase() + m.slice(1)}</button>)}</span></div>
+        <div className="lbl" role="group" aria-label="Payment method"><span>Method</span><span className="seg">{PAYMENT_METHODS.map(m => <button type="button" key={m} className="pill" aria-pressed={method === m} onClick={() => setMethod(m)}>{METHOD_INFO[m].short}</button>)}</span></div>
         <label className="lbl">Amount (balance {fmtGHS(doc.balance)})<input className="field mono" inputMode="decimal" value={amount} onChange={e => { attempt.current = crypto.randomUUID(); setAmount(e.target.value); }} /></label>
-        {method !== 'cash' && <label className="lbl">{method === 'momo' ? 'MoMo transaction ID' : 'Card approval code'}<input className="field mono" value={ref} onChange={e => setRef(e.target.value)} /></label>}
+        {method !== 'cash' && <label className="lbl">{METHOD_INFO[method].ref}<input className="field mono" value={ref} onChange={e => setRef(e.target.value)} /></label>}
         {amount && payBad && <span className="err-text wide">{amt === null || amt <= 0 ? 'Enter an amount like 400 or 400.50.' : amt > doc.balance ? `That is more than the balance (${fmtGHS(doc.balance)}).` : 'Enter the reference (at least 4 characters).'}</span>}
         <div className="wide"><button className="btn small" disabled={busy || payBad}>{busy ? 'Saving…' : 'Save payment'}</button></div></form>}
       <div style={{ overflowX: 'auto' }}><table><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>
@@ -157,14 +157,14 @@ function ReturnForm({ doc, onCancel, onDone }: { doc: Doc; onCancel: () => void;
 }
 
 function RefundForm({ doc, onCancel, onDone }: { doc: Doc; onCancel: () => void; onDone: (d: Doc) => void }) {
-  const max = doc.refundable ?? 0; const [amount, setAmount] = useState(max.toFixed(2)); const [method, setMethod] = useState<'cash' | 'momo' | 'card'>('cash'); const [ref, setRef] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const attempt = useRef(crypto.randomUUID());
+  const max = doc.refundable ?? 0; const [amount, setAmount] = useState(max.toFixed(2)); const [method, setMethod] = useState<PaymentMethod>('cash'); const [ref, setRef] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const attempt = useRef(crypto.randomUUID());
   const amt = parseAmount(amount); const bad = amt === null || amt <= 0 || amt > max || (method !== 'cash' && ref.trim().length < 4);
   async function go(e: React.FormEvent) { e.preventDefault(); if (busy || bad) return; setBusy(true); setErr(''); try { onDone(await api.refundDoc(doc.id, { amount: amt!, method, reference: method === 'cash' ? undefined : ref.trim(), clientRef: attempt.current })); } catch (x) { setErr(errText(x)); } finally { setBusy(false); } }
   return (
     <form className="card formgrid" onSubmit={go} aria-label="Refund customer">
-      <div className="lbl" role="group" aria-label="Refund method"><span>Paid back by</span><span className="seg">{(['cash', 'momo', 'card'] as const).map(m => <button type="button" key={m} className="pill" aria-pressed={method === m} onClick={() => setMethod(m)}>{m === 'momo' ? 'MoMo' : m[0].toUpperCase() + m.slice(1)}</button>)}</span></div>
+      <div className="lbl" role="group" aria-label="Refund method"><span>Paid back by</span><span className="seg">{PAYMENT_METHODS.map(m => <button type="button" key={m} className="pill" aria-pressed={method === m} onClick={() => setMethod(m)}>{METHOD_INFO[m].short}</button>)}</span></div>
       <label className="lbl">Amount (up to {fmtGHS(max)})<input className="field mono" inputMode="decimal" value={amount} onChange={e => { attempt.current = crypto.randomUUID(); setAmount(e.target.value); }} /></label>
-      {method !== 'cash' && <label className="lbl">{method === 'momo' ? 'MoMo transaction ID of the refund' : 'Card refund reference'}<input className="field mono" value={ref} onChange={e => setRef(e.target.value)} /></label>}
+      {method !== 'cash' && <label className="lbl">{METHOD_INFO[method].ref} of the refund<input className="field mono" value={ref} onChange={e => setRef(e.target.value)} /></label>}
       {err && <div className="msg err wide" role="alert">{err}</div>}
       <div className="wide row" style={{ justifyContent: 'flex-start' }}><button className="btn small" disabled={busy || bad}>{busy ? 'Saving…' : 'Record refund'}</button><button type="button" className="btn ghost small" onClick={onCancel}>Cancel</button></div>
     </form>

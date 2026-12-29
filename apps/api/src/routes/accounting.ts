@@ -1,12 +1,12 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { EXPENSE_CATEGORIES, buildFinancials, buildOverview, buildStockReport, type Expense } from '@limepos/shared';
+import { EXPENSE_CATEGORIES, buildFinancials, buildOverview, buildStockReport, type Expense, PAYMENT_METHODS } from '@limepos/shared';
 import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const expenseSchema = z.object({ date, category: z.enum(EXPENSE_CATEGORIES), description: z.string().trim().min(1).max(200), amount: z.number().positive().max(100_000_000), method: z.enum(['cash', 'momo', 'card']), reference: z.string().trim().max(80).optional() });
+const expenseSchema = z.object({ date, category: z.enum(EXPENSE_CATEGORIES), description: z.string().trim().min(1).max(200), amount: z.number().positive().max(100_000_000), method: z.enum(PAYMENT_METHODS), reference: z.string().trim().max(80).optional() });
 const periodSchema = z.object({ from: date, to: date });
 
 export function registerAccounting(app: Express, { repo, now, auth }: Ctx) {

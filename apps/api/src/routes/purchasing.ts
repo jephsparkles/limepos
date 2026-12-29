@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { CURRENCIES, averageCost, modulesFor, nextPoNumber, poBalance, poCompute, poStatusFor, toPesewas, type POLine, type PurchaseOrder, type StockMove, type Supplier } from '@limepos/shared';
+import { CURRENCIES, averageCost, modulesFor, nextPoNumber, poBalance, poCompute, poStatusFor, toPesewas, type POLine, type PurchaseOrder, type StockMove, type Supplier, PAYMENT_METHODS } from '@limepos/shared';
 import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
@@ -11,7 +11,7 @@ const money = z.number().nonnegative().max(10_000_000);
 const poSchema = z.object({ supplierId: z.string().min(1).max(80), sourcing: z.enum(['local', 'foreign']).default('local'), lines: z.array(lineSchema).min(1).max(100), otherCharges: money.optional(),
   currency: z.enum(CURRENCIES).optional(), fxRate: z.number().positive().max(100_000).optional(), freight: money.optional(), duty: money.optional(), clearing: money.optional(), shipRef: z.string().trim().max(80).optional(), expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), notes: z.string().trim().max(1000).optional() });
 const receiveSchema = z.object({ clientRef: z.string().min(8).max(80).optional(), location: z.enum(['warehouse', 'showroom']).optional(), note: z.string().trim().max(300).optional(), lines: z.array(z.object({ index: z.number().int().min(0), qty: z.number().positive() })).min(1).max(100) });
-const paySchema = z.object({ clientRef: z.string().min(8).max(80).optional(), amount: z.number().positive(), method: z.enum(['cash', 'momo', 'card']), reference: z.string().trim().max(80).optional() });
+const paySchema = z.object({ clientRef: z.string().min(8).max(80).optional(), amount: z.number().positive(), method: z.enum(PAYMENT_METHODS), reference: z.string().trim().max(80).optional() });
 
 export function registerPurchasing(app: Express, { repo, now, auth }: Ctx) {
   app.get('/suppliers', auth, require_('purchase:read'), async (q, r) => r.json((await repo.listSuppliers(q.session!.businessId)).sort((a, b) => a.name.localeCompare(b.name))));

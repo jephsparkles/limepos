@@ -1,13 +1,13 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { computeTotals, lineTotal, nextCreditNumber, nextDocNumber, settle, toPesewas, fromPesewas, type Doc, type DocCredit, type DocLine, type Product, type StockMove } from '@limepos/shared';
+import { computeTotals, lineTotal, nextCreditNumber, nextDocNumber, settle, toPesewas, fromPesewas, type Doc, type DocCredit, type DocLine, type Product, type StockMove, PAYMENT_METHODS } from '@limepos/shared';
 import { require_, requireOrGrant } from '../auth';
 import type { Ctx } from './ctx';
 
 const lineSchema = z.object({ productId: z.string().max(80).optional(), description: z.string().trim().min(1).max(200).optional(), qty: z.number().positive().max(100000), unitPrice: z.number().nonnegative().max(10_000_000).optional() });
 const createSchema = z.object({ kind: z.enum(['quote', 'invoice']), customerId: z.string().min(1).max(80), lines: z.array(lineSchema).min(1).max(100), notes: z.string().max(1000).optional(), dueAt: z.string().max(10).optional(), validUntil: z.string().max(10).optional(), deliveryAddress: z.string().trim().max(300).optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(), fxRate: z.number().positive().max(100000).optional() });
-const paySchema = z.object({ clientRef: z.string().min(8).max(80).optional(), amount: z.number().positive(), method: z.enum(['cash', 'momo', 'card']), reference: z.string().trim().max(80).optional() });
+const paySchema = z.object({ clientRef: z.string().min(8).max(80).optional(), amount: z.number().positive(), method: z.enum(PAYMENT_METHODS), reference: z.string().trim().max(80).optional() });
 const dateOk = (d?: string) => !d || /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 export function registerDocuments(app: Express, { repo, now, auth }: Ctx) {

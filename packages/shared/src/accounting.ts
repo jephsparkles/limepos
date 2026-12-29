@@ -12,7 +12,7 @@ export interface Financials {
   cogs: number; grossProfit: number; grossMarginPct: number | null;
   expenses: { total: number; byCategory: { category: string; amount: number }[] };
   netProfit: number;
-  moneyIn: { cash: number; momo: number; card: number; total: number };
+  moneyIn: { cash: number; momo: number; card: number; bank: number; cheque: number; total: number };
   moneyOut: { expenses: number; suppliers: number; refunds: number; total: number }; netCash: number;
   receivables: { total: number; count: number; current: number; d1_30: number; d31_60: number; d60plus: number };
   payables: { total: number; count: number };
@@ -54,11 +54,11 @@ export function buildFinancials(i: FinInput): Financials {
   for (const e of exp) cat.set(e.category, (cat.get(e.category) ?? 0) + toPesewas(e.amount));
   const expTotal = [...cat.values()].reduce((s, v) => s + v, 0);
 
-  const inn = { cash: 0, momo: 0, card: 0 }; let refunds = 0;
+  const inn = { cash: 0, momo: 0, card: 0, bank: 0, cheque: 0 }; let refunds = 0;
   for (const p of i.payments) if (within(p.at, i.from, i.to)) { if (p.kind === 'payment') inn[p.method] += toPesewas(p.amount); else refunds += toPesewas(p.amount); }
   for (const d of i.docs) { for (const p of d.payments) if (within(p.at, i.from, i.to)) inn[p.method] += toPesewas(p.amount); for (const r of d.refunds ?? []) if (within(r.at, i.from, i.to)) refunds += toPesewas(r.amount); }
   const supp = i.pos.flatMap(p => p.payments).filter(p => within(p.at, i.from, i.to)).reduce((s, p) => s + toPesewas(p.amount), 0);
-  const inTotal = inn.cash + inn.momo + inn.card, outTotal = expTotal + supp + refunds;
+  const inTotal = inn.cash + inn.momo + inn.card + inn.bank + inn.cheque, outTotal = expTotal + supp + refunds;
 
   const rec = { total: 0, count: 0, current: 0, d1_30: 0, d31_60: 0, d60plus: 0 };
   for (const d of i.docs) if (d.kind === 'invoice' && d.status !== 'void' && d.balance > 0) {
@@ -73,7 +73,7 @@ export function buildFinancials(i: FinInput): Financials {
   return {
     period: { from: i.from, to: i.to }, revenue: { pos: f(pos), invoices: f(inv), credits: f(credits), net: f(net) }, cogs: f(cogs), grossProfit: f(gross), grossMarginPct: net > 0 ? Math.round(gross / net * 1000) / 10 : null,
     expenses: { total: f(expTotal), byCategory: [...cat].map(([category, a]) => ({ category, amount: f(a) })).sort((a, b) => b.amount - a.amount) }, netProfit: f(gross - expTotal),
-    moneyIn: { cash: f(inn.cash), momo: f(inn.momo), card: f(inn.card), total: f(inTotal) }, moneyOut: { expenses: f(expTotal), suppliers: f(supp), refunds: f(refunds), total: f(outTotal) }, netCash: f(inTotal - outTotal),
+    moneyIn: { cash: f(inn.cash), momo: f(inn.momo), card: f(inn.card), bank: f(inn.bank), cheque: f(inn.cheque), total: f(inTotal) }, moneyOut: { expenses: f(expTotal), suppliers: f(supp), refunds: f(refunds), total: f(outTotal) }, netCash: f(inTotal - outTotal),
     receivables: { total: f(rec.total), count: rec.count, current: f(rec.current), d1_30: f(rec.d1_30), d31_60: f(rec.d31_60), d60plus: f(rec.d60plus) },
     payables: { total: f(open.reduce((s, p) => s + toPesewas(p.balance), 0)), count: open.length }, stock: { atCost: f(atCost), atRetail: f(atRetail) },
     vat: [...vat].map(([name, c]) => ({ name, collected: f(c) })),

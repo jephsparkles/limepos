@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CURRENCIES, fmtGHS, poCompute, type Module, type Product, type PurchaseOrder, type Session, type Sourcing, type Supplier } from '@limepos/shared';
+import { CURRENCIES, fmtGHS, poCompute, type Module, type Product, type PurchaseOrder, type Session, type Sourcing, type Supplier, PAYMENT_METHODS, METHOD_INFO, type PaymentMethod } from '@limepos/shared';
 import { api } from '../lib/api';
 import { errText } from '../lib/errors';
 import { parseAmount } from '../lib/checkout';
@@ -98,7 +98,7 @@ function NewPo({ initial, suppliers, onCancel, onCreated }: { initial: Sourcing;
 function PoView({ po, me, warehouse, onBack, onChanged }: { po: PurchaseOrder; me: Session; warehouse: boolean; onBack: () => void; onChanged: (p: PurchaseOrder) => void }) {
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [receiving, setReceiving] = useState(false); const [paying, setPaying] = useState(false);
   const [qty, setQty] = useState<Record<number, string>>({}); const [loc, setLoc] = useState<'warehouse' | 'showroom'>('warehouse');
-  const [amount, setAmount] = useState(''); const [method, setMethod] = useState<'cash' | 'momo' | 'card'>('cash'); const [ref, setRef] = useState(''); const recvRef = useRef(crypto.randomUUID()); const payRef = useRef(crypto.randomUUID());
+  const [amount, setAmount] = useState(''); const [method, setMethod] = useState<PaymentMethod>('cash'); const [ref, setRef] = useState(''); const recvRef = useRef(crypto.randomUUID()); const payRef = useRef(crypto.randomUUID());
   const run = async (f: () => Promise<PurchaseOrder>, after?: () => void) => { if (busy) return; setBusy(true); setErr(''); try { onChanged(await f()); after?.(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); } };
   const chosen = po.lines.map((l, i) => ({ index: i, qty: Number(qty[i] ?? 0), left: l.qty - l.received })).filter(l => l.qty > 0); const over = chosen.some(l => l.qty > l.left);
   const amt = parseAmount(amount); const payBad = amt === null || amt <= 0 || amt > po.balance || (method !== 'cash' && ref.trim().length < 4);
@@ -120,9 +120,9 @@ function PoView({ po, me, warehouse, onBack, onChanged }: { po: PurchaseOrder; m
         {over && <span className="err-text">You cannot receive more than is still to come.</span>}
         <div className="row" style={{ justifyContent: 'flex-start' }}><button className="btn small" disabled={busy || !chosen.length || over} onClick={() => run(() => api.receivePo(po.id, { clientRef: recvRef.current, lines: chosen.map(c => ({ index: c.index, qty: c.qty })), location: warehouse ? loc : undefined }), () => { recvRef.current = crypto.randomUUID(); setReceiving(false); })}>{busy ? 'Saving…' : 'Confirm received'}</button><button className="btn ghost small" onClick={() => setReceiving(false)}>Cancel</button></div></div>}
       {paying && <form className="card formgrid" aria-label="Pay supplier" onSubmit={e => { e.preventDefault(); if (!payBad) run(() => api.payPo(po.id, { clientRef: payRef.current, amount: amt!, method, reference: method === 'cash' ? undefined : ref.trim() }), () => { payRef.current = crypto.randomUUID(); setPaying(false); setRef(''); }); }}>
-        <div className="lbl" role="group" aria-label="Payment method"><span>Paid by</span><span className="seg">{(['cash', 'momo', 'card'] as const).map(m => <button type="button" key={m} className="pill" aria-pressed={method === m} onClick={() => setMethod(m)}>{m === 'momo' ? 'MoMo' : m[0].toUpperCase() + m.slice(1)}</button>)}</span></div>
+        <div className="lbl" role="group" aria-label="Payment method"><span>Paid by</span><span className="seg">{PAYMENT_METHODS.map(m => <button type="button" key={m} className="pill" aria-pressed={method === m} onClick={() => setMethod(m)}>{METHOD_INFO[m].short}</button>)}</span></div>
         <label className="lbl">Amount (owed {fmtGHS(po.balance)})<input className="field mono" inputMode="decimal" value={amount} onChange={e => { payRef.current = crypto.randomUUID(); setAmount(e.target.value); }} /></label>
-        {method !== 'cash' && <label className="lbl">{method === 'momo' ? 'MoMo transaction ID' : 'Card or bank reference'}<input className="field mono" value={ref} onChange={e => setRef(e.target.value)} /></label>}
+        {method !== 'cash' && <label className="lbl">{METHOD_INFO[method].ref}<input className="field mono" value={ref} onChange={e => setRef(e.target.value)} /></label>}
         <div className="wide"><button className="btn small" disabled={busy || payBad}>{busy ? 'Saving…' : 'Record payment'}</button></div></form>}
       <div style={{ overflowX: 'auto' }}><table><thead><tr><th>Item</th><th>Ordered</th><th>Received</th><th>Unit cost{po.foreign ? ` (${po.foreign.currency})` : ''}</th><th>Amount (GHS)</th>{(po.foreign || po.otherCharges > 0) && <th>Landed each (GHS)</th>}</tr></thead><tbody>
         {po.lines.map((l, i) => <tr key={i}><td>{l.description}</td><td className="mono">{l.qty}</td><td className={`mono${l.received < l.qty && po.status !== 'cancelled' ? ' low' : ''}`}>{l.received}</td><td className="mono">{l.unitCost.toFixed(2)}</td><td className="mono">{l.lineTotal.toFixed(2)}</td>{(po.foreign || po.otherCharges > 0) && <td className="mono">{(l.unitLanded ?? l.unitCost).toFixed(2)}</td>}</tr>)}</tbody></table></div>

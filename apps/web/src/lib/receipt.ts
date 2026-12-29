@@ -2,7 +2,7 @@ import { fmtGHS, type Business } from '@limepos/shared';
 export interface Receipt { number: string; at: string; lines: { name: string; detail?: string; qty: number; unitPrice: number }[]; total: number; method: string; received?: number; change?: number; reference?: string; attendant: string; customerName?: string; customerPhone?: string; table?: string }
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const METHOD: Record<string, string> = { cash: 'Cash', momo: 'Mobile money', card: 'Card' };
+const METHOD: Record<string, string> = { cash: 'Cash', momo: 'Mobile money', card: 'Card', bank: 'Bank transfer', cheque: 'Cheque' };
 
 /** A narrow receipt page that prints on a thermal roll or a normal printer. */
 export function receiptHtml(r: Receipt, b: Business): string {

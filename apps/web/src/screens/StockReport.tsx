@@ -33,7 +33,7 @@ export function StockReportScreen({ modules, go }: { modules: Module[]; go: (t: 
           <div className="tile g"><span className="tl">Stock value at cost</span><span className="tv">{fmtGHS(s.costValue)}</span><span className="ts">{s.items} products · {Math.round(s.units).toLocaleString()} units</span></div>
           <div className="tile g2"><span className="tl">Worth at selling price</span><span className="tv">{fmtGHS(s.retailValue)}</span><span className="ts">{warehouse ? `Showroom ${fmtGHS(s.showroomCost)} · Warehouse ${fmtGHS(s.warehouseCost)} (cost)` : 'Before tax'}</span></div>
           <div className="tile o"><span className="tl">Need attention</span><span className="tv">{r.attention.length}</span><span className="ts">{s.out} out · {s.low + s.reorder} low or running out{warehouse ? ` · ${s.move} to move` : ''}</span></div>
-          <div className="tile b"><span className="tl">Money sitting idle</span><span className="tv">{fmtGHS(s.deadCost)}</span><span className="ts">{s.dead} product{s.dead === 1 ? '' : 's'} with no sales in 90 days</span></div>
+          <div className="tile b"><span className="tl">Slow moving stock</span><span className="tv">{fmtGHS(s.deadCost)}</span><span className="ts">{s.dead} product{s.dead === 1 ? '' : 's'} with no sales in 90 days</span></div>
         </section>
 
         <section className="card" aria-label="Needs attention"><h3 className="display sect">Needs attention</h3>
@@ -51,7 +51,7 @@ export function StockReportScreen({ modules, go }: { modules: Module[]; go: (t: 
           <section className="card c6" aria-label="Fast movers"><h3 className="display sect">What is moving <span className="hint" style={{ fontWeight: 400 }}>· last 30 days</span></h3>
             {!r.movers.length ? <p className="hint" style={{ margin: 0 }}>No sales in the last 30 days yet.</p> :
               r.movers.map(x => <div className="toprow" key={x.id}><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{name(x)} <span className="hint">× {x.sold30}</span></span><span className="mono">{fmtGHS(x.revenue30)}</span><span className="meter" aria-hidden="true"><i style={{ width: `${Math.max(4, x.sold30 / r.movers[0].sold30 * 100)}%` }} /></span></div>)}</section>
-          <section className="card c6" aria-label="Slow and idle stock"><h3 className="display sect">Slow and idle stock</h3>
+          <section className="card c6" aria-label="Slow moving stock"><h3 className="display sect">Slow moving stock</h3>
             {!r.slow.length ? <p className="hint" style={{ margin: 0 }}>Everything in stock has sold recently.</p> : <>
               <p className="hint" style={{ margin: '0 0 4px' }}>Biggest money tied up first. New products with no sales yet also appear here. Consider a discount, a bundle, or stop reordering.</p>
               <div style={{ overflowX: 'auto' }}><table><thead><tr><th>Product</th><th>In stock</th><th>Cost tied up</th><th>Last sold</th></tr></thead><tbody>

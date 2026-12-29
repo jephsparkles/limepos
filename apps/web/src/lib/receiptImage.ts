@@ -1,6 +1,6 @@
 import { fmtGHS, type Business } from '@limepos/shared';
 import type { Receipt } from './receipt';
-const METHOD: Record<string, string> = { cash: 'Cash', momo: 'Mobile money', card: 'Card' };
+const METHOD: Record<string, string> = { cash: 'Cash', momo: 'Mobile money', card: 'Card', bank: 'Bank transfer', cheque: 'Cheque' };
 
 /** Draws the receipt onto a canvas and returns it as a PNG, so it can be shared as a picture. */
 const loadImg = (src: string) => new Promise<HTMLImageElement | null>(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });

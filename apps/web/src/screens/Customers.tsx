@@ -3,7 +3,7 @@ import { fmtGHS, type Customer, type Order, type Session } from '@limepos/shared
 import { api } from '../lib/api';
 import { errText } from '../lib/errors';
 
-const KINDS = [['individual', 'Individual'], ['contractor', 'Contractor'], ['company', 'Company']] as const;
+const KINDS = [['individual', 'Individual'], ['contractor', 'Contractor'], ['architect', 'Architect'], ['company', 'Company']] as const;
 type Detail = { customer: Customer; orders: Order[]; totals: { orders: number; spent: number } };
 
 export function Customers({ me }: { me: Session }) {

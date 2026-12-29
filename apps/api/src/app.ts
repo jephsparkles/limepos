@@ -3,7 +3,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import cors from 'cors';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { orderTotal, toPesewas, fromPesewas, modulesFor, type Customer, type Order, type PaymentEntry, type OrderStatus } from '@limepos/shared';
+import { orderTotal, toPesewas, fromPesewas, modulesFor, type Customer, type Order, type PaymentEntry, type OrderStatus, PAYMENT_METHODS } from '@limepos/shared';
 import type { Repo } from './repo/types';
 import { authenticate, authenticateIdentity, devIdentity, require_, type IdentityVerifier, type Verifier } from './auth';
 import { MemoryAuthAdmin, type AuthAdmin } from './auth-admin';
@@ -24,7 +24,7 @@ const orderSchema = z.object({
   clientRef: z.string().min(8), kind: z.enum(['counter', 'table']), table: z.string().optional(),
   customerPhone: z.string().regex(/^\+?\d{9,15}$/).optional(), customerId: z.string().max(80).optional(), items: z.array(itemSchema).min(1),
 });
-const paySchema = z.object({ clientRef: z.string().min(8), method: z.enum(['cash', 'momo', 'card']), amount: z.number().positive(), reference: z.string().optional() });
+const paySchema = z.object({ clientRef: z.string().min(8), method: z.enum(PAYMENT_METHODS), amount: z.number().positive(), reference: z.string().optional() });
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
   new: ['in_progress', 'void'], in_progress: ['ready', 'void'], ready: ['served', 'void'], served: ['paid'], paid: [], void: [],
 };
@@ -99,6 +99,7 @@ export function createApp(repo: Repo, verifier: Verifier, opts: AppOptions = {})
   app.post('/orders/:id/payments', auth, require_('payment:record'), async (q, r) => {
     const s = q.session!; const p = paySchema.safeParse(q.body); if (!p.success) return r.status(400).json(p.error.flatten());
     const o = await repo.getOrder(s.businessId, q.params.id); if (!o) return r.status(404).json({ error: 'not_found' });
+    if (p.data.method !== 'cash' && (p.data.reference?.length ?? 0) < 4) return r.status(400).json({ error: 'reference_required' });
     const existing = await repo.listPayments(s.businessId, o.id);
     const dup = existing.find(e => e.clientRef === p.data.clientRef); if (dup) return r.status(200).json(dup);
     const paid = existing.reduce((a, e) => a + (e.kind === 'payment' ? 1 : -1) * toPesewas(e.amount), 0);

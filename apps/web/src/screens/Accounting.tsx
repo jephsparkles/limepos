@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { EXPENSE_CATEGORIES, fmtGHS, periodFor, toCsv, type Expense, type Financials, type Session } from '@limepos/shared';
+import { EXPENSE_CATEGORIES, fmtGHS, periodFor, toCsv, type Expense, type Financials, type Session, PAYMENT_METHODS, METHOD_INFO, type PaymentMethod } from '@limepos/shared';
 import { api } from '../lib/api';
 import { errText } from '../lib/errors';
 import { parseAmount } from '../lib/checkout';
@@ -43,7 +43,7 @@ function Report({ f }: { f: Financials }) {
         <Line label="Net profit" value={f.netProfit} bold neg />
         <p className="hint" style={{ margin: '8px 0 0' }}>Profit counts a sale when it is made, not when it is paid. Cost of goods uses each product's current cost price, so it is an estimate if prices changed. Stock you buy is not an expense until it is sold. This is a management report, not a tax return.</p></section>
       <section className="card" aria-label="Money in and out"><h3 className="display" style={{ margin: '0 0 6px' }}>Money in and out</h3>
-        <Line label="Received in cash" value={f.moneyIn.cash} /><Line label="Received by MoMo" value={f.moneyIn.momo} /><Line label="Received by card" value={f.moneyIn.card} /><Line label="Total received" value={f.moneyIn.total} bold />
+        <Line label="Received in cash" value={f.moneyIn.cash} /><Line label="Received by MoMo" value={f.moneyIn.momo} /><Line label="Received by card" value={f.moneyIn.card} /><Line label="Received by bank transfer" value={f.moneyIn.bank} /><Line label="Received by cheque" value={f.moneyIn.cheque} /><Line label="Total received" value={f.moneyIn.total} bold />
         <Line label="Expenses paid" value={-f.moneyOut.expenses} /><Line label="Paid to suppliers" value={-f.moneyOut.suppliers} /><Line label="Refunds to customers" value={-f.moneyOut.refunds} /><Line label="Net cash movement" value={f.netCash} bold neg /></section>
       <div className="formgrid">
         <section className="card" aria-label="Customer receivables"><h3 className="display" style={{ margin: '0 0 6px' }}>Customer receivables</h3><Line label={`Total (${f.receivables.count} invoice${f.receivables.count === 1 ? '' : 's'})`} value={f.receivables.total} bold />
@@ -57,7 +57,7 @@ function Report({ f }: { f: Financials }) {
 }
 
 function Expenses({ exps, me, adding, setAdding, onChanged, range }: { exps: Expense[]; me: Session; adding: boolean; setAdding: (b: boolean) => void; onChanged: () => void; range: { from: string; to: string } }) {
-  const [f, setF] = useState({ date: today(), category: EXPENSE_CATEGORIES[0] as string, description: '', amount: '', method: 'cash' as 'cash' | 'momo' | 'card', reference: '' }); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const [f, setF] = useState({ date: today(), category: EXPENSE_CATEGORIES[0] as string, description: '', amount: '', method: 'cash' as PaymentMethod, reference: '' }); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const amt = parseAmount(f.amount); const bad = !f.description.trim() || amt === null || amt <= 0 || (f.method !== 'cash' && f.reference.trim().length < 4) || f.date > today();
   const live = exps.filter(e => !e.voidedAt); const total = live.reduce((s, e) => s + e.amount, 0);
   async function save(e: React.FormEvent) { e.preventDefault(); if (busy || bad) return; setBusy(true); setErr(''); try { await api.addExpense({ date: f.date, category: f.category, description: f.description.trim(), amount: amt!, method: f.method, reference: f.method === 'cash' ? undefined : f.reference.trim() }); setF({ ...f, description: '', amount: '', reference: '' }); setAdding(false); onChanged(); } catch (x) { setErr(errText(x)); } finally { setBusy(false); } }
@@ -69,8 +69,8 @@ function Expenses({ exps, me, adding, setAdding, onChanged, range }: { exps: Exp
         <label className="lbl">Category<select className="field" value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>{EXPENSE_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
         <label className="lbl wide">What was it for?<input className="field" value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder="December shop rent" /></label>
         <label className="lbl">Amount (GHS)<input className="field mono" inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></label>
-        <div className="lbl" role="group" aria-label="Paid by"><span>Paid by</span><span className="seg">{(['cash', 'momo', 'card'] as const).map(m => <button type="button" key={m} className="pill" aria-pressed={f.method === m} onClick={() => setF({ ...f, method: m })}>{m === 'momo' ? 'MoMo' : m[0].toUpperCase() + m.slice(1)}</button>)}</span></div>
-        {f.method !== 'cash' && <label className="lbl">{f.method === 'momo' ? 'MoMo transaction ID' : 'Card or bank reference'}<input className="field mono" value={f.reference} onChange={e => setF({ ...f, reference: e.target.value })} /></label>}
+        <div className="lbl" role="group" aria-label="Paid by"><span>Paid by</span><span className="seg">{PAYMENT_METHODS.map(m => <button type="button" key={m} className="pill" aria-pressed={f.method === m} onClick={() => setF({ ...f, method: m })}>{METHOD_INFO[m].short}</button>)}</span></div>
+        {f.method !== 'cash' && <label className="lbl">{METHOD_INFO[f.method].ref}<input className="field mono" value={f.reference} onChange={e => setF({ ...f, reference: e.target.value })} /></label>}
         {err && <div className="msg err wide" role="alert">{err}</div>}
         <div className="wide row" style={{ justifyContent: 'flex-start' }}><button className="btn small" disabled={busy || bad}>{busy ? 'Saving…' : 'Save expense'}</button><button type="button" className="btn ghost small" onClick={() => setAdding(false)}>Cancel</button></div></form>}
       {err && !adding && <div className="msg err" role="alert">{err}</div>}

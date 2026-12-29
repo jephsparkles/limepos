@@ -6,7 +6,7 @@ import { require_ } from '../auth';
 import type { Ctx } from './ctx';
 
 const fields = z.object({
-  name: z.string().trim().min(1).max(120), kind: z.enum(['individual', 'contractor', 'company']).optional(),
+  name: z.string().trim().min(1).max(120), kind: z.enum(['individual', 'contractor', 'architect', 'company']).optional(),
   phone: z.string().max(30).optional(), email: z.string().email().max(120).optional().or(z.literal('')), address: z.string().max(300).optional(), notes: z.string().max(1000).optional(),
 });
 export function registerCustomers(app: Express, { repo, now, auth }: Ctx) {

@@ -7,7 +7,7 @@ import { devVerifier } from '../src/auth';
 const T = (uid: string, role: string) => `Bearer dev:${uid}:${uid}:${role}:tiles`;
 const owner = T('o1', 'owner'), mgr = T('m1', 'manager'), att = T('a1', 'attendant');
 const NOW = new Date('2026-12-16T12:00:00Z'); let app: ReturnType<typeof createApp>;
-const call = (m: 'get' | 'post' | 'put', path: string, who: string, body?: object) => { const r = request(app)[m](path).set('Authorization', who); return body ? r.send(body) : r; };
+const call = (m: 'get' | 'post' | 'put' | 'delete', path: string, who: string, body?: object) => { const r = request(app)[m](path).set('Authorization', who); return body ? r.send(body) : r; };
 beforeEach(async () => { app = createApp(new MemoryRepo(), devVerifier, { now: () => NOW }); await call('put', '/business', owner, { name: 'Tile Hub', type: 'showroom', taxes: [{ name: 'VAT', rate: 15 }] }); });
 
 describe('expenses', () => {
@@ -63,5 +63,15 @@ describe('stock report', () => {
     expect(r.body.attention.find((x: any) => x.name === 'Empty Tile').flags).toContain('out'); expect(r.body.attention.find((x: any) => x.name === 'Needs Moving')).toMatchObject({ flags: expect.arrayContaining(['move']), moveQty: expect.any(Number) });
     expect(r.body.summary.warehouseCost).toBe(600);
     expect((await call('get', '/reports/stock', att)).status).toBe(403);
+  });
+});
+
+describe('bank transfer and cheque', () => {
+  it('are accepted as payment methods, need a reference, and show in money received', async () => {
+    const p = (await call('post', '/products', owner, { name: 'Cement', category: 'Building', price: 100, stock: 50 })).body;
+    const o = (await call('post', '/orders', owner, { clientRef: 'ord-bank-0001', kind: 'counter', items: [{ productId: p.id, qty: 1 }] })).body; expect(o.id).toBeTruthy();
+    const no = await call('post', `/orders/${o.id}/payments`, owner, { clientRef: 'pay-bank-0001', method: 'bank', amount: 100 }); expect(no.status).toBe(400);
+    const yes = await call('post', `/orders/${o.id}/payments`, owner, { clientRef: 'pay-bank-0002', method: 'bank', amount: 100, reference: 'TRF12345' }); expect(yes.status).toBeLessThan(300);
+    const fin = (await call('get', '/reports/financial?from=2026-12-01&to=2026-12-31', owner)).body; expect(fin.moneyIn.bank).toBe(100);
   });
 });

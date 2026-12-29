@@ -21,7 +21,7 @@ describe('buildFinancials', () => {
     const r = buildFinancials({ ...base, payments: [{ kind: 'payment', method: 'cash', amount: 100, at: '2026-12-02T00:00:00Z' }, { kind: 'refund', method: 'cash', amount: 20, at: '2026-12-03T00:00:00Z' }] as never,
       docs: [inv({ payments: [{ method: 'momo', amount: 500, at: '2026-12-10T10:00:00Z' }], refunds: [{ amount: 50, at: '2026-12-12T10:00:00Z' }] })], pos: [{ status: 'ordered', balance: 0, payments: [{ amount: 400, at: '2026-12-09T10:00:00Z' }] }] as never,
       expenses: [{ id: 'e', date: '2026-12-05', category: 'Rent', amount: 300 }] as never });
-    expect(r.moneyIn).toEqual({ cash: 100, momo: 500, card: 0, total: 600 }); expect(r.moneyOut).toEqual({ expenses: 300, suppliers: 400, refunds: 70, total: 770 }); expect(r.netCash).toBe(-170);
+    expect(r.moneyIn).toEqual({ cash: 100, momo: 500, card: 0, bank: 0, cheque: 0, total: 600 }); expect(r.moneyOut).toEqual({ expenses: 300, suppliers: 400, refunds: 70, total: 770 }); expect(r.netCash).toBe(-170);
   });
   it('receivables age by due date; payables and stock value', () => {
     const r = buildFinancials({ ...base, docs: [inv({ balance: 100, dueAt: '2026-12-20' }), inv({ balance: 200, dueAt: '2026-12-01' }), inv({ balance: 300, dueAt: '2026-10-01' }), inv({ balance: 0 })],

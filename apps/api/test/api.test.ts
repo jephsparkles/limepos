@@ -56,7 +56,7 @@ describe('payments', () => {
   });
   it('blocks card overpayment; only managers refund', async () => {
     const o = (await order(kofi, 'ref-0005', [{ productId: bread, qty: 1 }])).body;
-    expect((await request(app).post(`/orders/${o.id}/payments`).set('Authorization', kofi).send({ clientRef: 'pay-0002', method: 'card', amount: 99 })).status).toBe(409);
+    expect((await request(app).post(`/orders/${o.id}/payments`).set('Authorization', kofi).send({ clientRef: 'pay-0002', method: 'card', amount: 99, reference: 'APPR1234' })).status).toBe(409);
     expect((await request(app).post(`/orders/${o.id}/refunds`).set('Authorization', kofi).send({ clientRef: 'ref-pay-3', method: 'cash', amount: 5 })).status).toBe(403);
     expect((await request(app).post(`/orders/${o.id}/refunds`).set('Authorization', mgr).send({ clientRef: 'ref-pay-3', method: 'cash', amount: 5 })).status).toBe(201);
   });

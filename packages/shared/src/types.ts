@@ -1,11 +1,20 @@
 export type Role = 'owner' | 'manager' | 'attendant' | 'kitchen';
-export type PaymentMethod = 'cash' | 'momo' | 'card';
+export const PAYMENT_METHODS = ['cash', 'momo', 'card', 'bank', 'cheque'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/** Label shown to people, and what to ask for as the proof of payment. */
+export const METHOD_INFO: Record<PaymentMethod, { label: string; short: string; ref: string }> = {
+  cash: { label: 'Cash', short: 'Cash', ref: '' },
+  momo: { label: 'Mobile money', short: 'MoMo', ref: 'MoMo transaction ID' },
+  card: { label: 'Card', short: 'Card', ref: 'Card approval code' },
+  bank: { label: 'Bank transfer', short: 'Bank transfer', ref: 'Bank transfer reference' },
+  cheque: { label: 'Cheque', short: 'Cheque', ref: 'Cheque number' },
+};
 export type OrderStatus = 'new' | 'in_progress' | 'ready' | 'served' | 'paid' | 'void';
 export type OrderKind = 'counter' | 'table';
 
 export type BusinessType = 'restaurant' | 'shop' | 'showroom';
 export type Unit = 'each' | 'box' | 'piece' | 'set' | 'pair';
-export type CustomerKind = 'individual' | 'contractor' | 'company';
+export type CustomerKind = 'individual' | 'contractor' | 'architect' | 'company';
 
 /** Each size/finish combination is its own product (own SKU, own stock). `group` ties the family together. */
 export interface Product {
